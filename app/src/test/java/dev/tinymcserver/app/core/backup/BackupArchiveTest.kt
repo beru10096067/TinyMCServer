@@ -8,7 +8,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.io.IOException
 
 class BackupArchiveTest {
 
@@ -93,7 +92,7 @@ class BackupArchiveTest {
         for (i in bytes.size / 3 until bytes.size / 3 + 40) bytes[i] = (bytes[i].toInt() xor 0x5A).toByte()
         zip.writeBytes(bytes)
         d.put("world/level.dat", "current")
-        assertThrows(IOException::class.java) { BackupArchive.unpack(zip, d) }
+        assertThrows(BackupArchive.ArchiveException::class.java) { BackupArchive.unpack(zip, d) }
         assertEquals("current", File(d, "world/level.dat").readText())
     }
 

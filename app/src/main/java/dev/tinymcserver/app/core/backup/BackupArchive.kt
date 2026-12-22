@@ -3,8 +3,11 @@ package dev.tinymcserver.app.core.backup
 import dev.tinymcserver.app.core.util.replaceTo
 import java.io.File
 import java.io.FileNotFoundException
+import java.util.zip.CRC32
+import java.util.zip.CheckedInputStream
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
@@ -105,7 +108,7 @@ object BackupArchive {
                         target.mkdirs()
                     } else {
                         target.parentFile?.mkdirs()
-                        zf.getInputStream(e).use { ins -> target.outputStream().use { ins.copyTo(it) } }
+                        extract(zf, e, target)
                         onFile(target.name)
                     }
                     unitOf(e, worlds)?.let { units += it }
@@ -120,6 +123,19 @@ object BackupArchive {
             staging.deleteRecursively()
         }
         old.deleteRecursively()
+    }
+
+    /** ZipFile 自己不校验 CRC，损坏的数据可能被悄悄解出来，这里逐个比对 */
+    private fun extract(zf: ZipFile, e: ZipEntry, target: File) {
+        val crc = CRC32()
+        try {
+            CheckedInputStream(zf.getInputStream(e), crc).use { ins ->
+                target.outputStream().use { ins.copyTo(it) }
+            }
+        } catch (_: ZipException) {
+            throw ArchiveException(Reason.BAD_ZIP)
+        }
+        if (e.crc != -1L && e.crc != crc.value) throw ArchiveException(Reason.BAD_ZIP)
     }
 
     /** 上次还原在替换途中被杀掉时，把移走的原文件放回去 */

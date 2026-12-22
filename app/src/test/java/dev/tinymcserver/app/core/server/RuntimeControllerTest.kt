@@ -1,7 +1,6 @@
 package dev.tinymcserver.app.core.server
 
 import android.app.Application
-import androidx.test.core.app.ApplicationProvider
 import dev.tinymcserver.app.core.backup.BackupManager
 import dev.tinymcserver.app.core.model.InstanceConfig
 import dev.tinymcserver.app.core.model.InstanceState
@@ -19,6 +18,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.file.Files
@@ -31,7 +31,7 @@ import java.util.zip.ZipFile
 @Config(sdk = [28], application = Application::class)
 class RuntimeControllerTest {
 
-    private val ctx: Application = ApplicationProvider.getApplicationContext()
+    private val ctx: Application = RuntimeEnvironment.getApplication()
     private lateinit var inst: ServerInstance
     private lateinit var dir: File
     private lateinit var c: RuntimeController

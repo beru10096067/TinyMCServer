@@ -440,7 +440,6 @@ class RuntimeController(
 
     /** 读取输出直到进程退出，然后统一清理。无论读取是正常结束还是抛异常，清理都会执行。 */
     private suspend fun supervise(r: Run) {
-        var pid = -1L
         try {
             // 触发器引擎：日志驱动；命令直接写回服务端 stdin
             TriggerEngine.register(
@@ -458,7 +457,7 @@ class RuntimeController(
                     notice = { text -> appendLocal(text) },
                 )
             )
-            pid = ProcessUtil.findPid(jar.absolutePath)
+            val pid = ProcessUtil.findPid(jar.absolutePath)
             appendLine(t("[Tiny] 进程已启动") + if (pid > 0) " (pid=$pid)" else "")
             _state.update { it.copy(pid = pid) }
 
