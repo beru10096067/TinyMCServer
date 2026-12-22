@@ -4,7 +4,7 @@
 > 変更点は [CHANGELOG.md](CHANGELOG.md) の `1.4.9-p1` を参照してください。
 >
 > - パッケージ名は `dev.tinymcserver.app.personal`。公式版と同時にインストールでき、データは共有しません。
-> - APK は GitHub Actions の「Build」→ Artifacts にあります。
+> - GitHub Actions の「Build」でテストと APK の作成ができます。Secrets に `KEYSTORE_B64` と `KEYSTORE_PASSWORD` がない場合は仮の鍵で署名されるため、その APK では導入済みのアプリを上書き更新できません。
 > - 以下の説明は元プロジェクトのものです。不具合を本家に報告しないでください。
 
 # [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&pause=1000&width=435&lines=%F0%9F%8E%AETinyMCserver)](https://git.io/typing-svg)
