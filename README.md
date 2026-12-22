@@ -1,7 +1,7 @@
 > ## 個人用フォーク（TinyMC Personal）
 >
 > [TinyMCServer/TinyMCServer](https://github.com/TinyMCServer/TinyMCServer) v1.4.9（`e9967b6`）を 2026-12-22 に改変した**非公式の個人用版**です。ライセンスは元と同じ AGPL-3.0。
-> 変更点は [CHANGELOG.md](CHANGELOG.md) の `1.4.9-p1` を参照してください。
+> 変更点は [CHANGELOG.md](CHANGELOG.md) の `1.4.9-p2` を参照してください。
 >
 > - パッケージ名は `dev.tinymcserver.app.personal`。公式版と同時にインストールでき、データは共有しません。
 > - GitHub Actions の「Build」でテストと APK の作成ができます。Secrets に `KEYSTORE_B64` と `KEYSTORE_PASSWORD` がない場合は仮の鍵で署名されるため、その APK では導入済みのアプリを上書き更新できません。
