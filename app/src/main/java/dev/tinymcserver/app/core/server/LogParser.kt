@@ -28,6 +28,16 @@ object LogParser {
     fun isReady(line: String): Boolean =
         line.contains("Done (") && line.contains("For help, type")
 
+    private val unknownCommandRe = Regex("Unknown command|Unknown or incomplete command|Incorrect argument")
+
+    /** `save-all flush` 的结果：true = 已写盘，false = 服务端不支持该命令，null = 与保存无关的行 */
+    fun saveResult(line: String): Boolean? = when {
+        line.contains('<') -> null // 聊天行
+        line.trimEnd().endsWith("Saved the game") -> true
+        unknownCommandRe.containsMatchIn(line) -> false
+        else -> null
+    }
+
     /** 崩溃 / OOM / 异常 */
     fun isOom(line: String): Boolean =
         line.contains("OutOfMemoryError") || line.contains("java.lang.OutOfMemoryError")

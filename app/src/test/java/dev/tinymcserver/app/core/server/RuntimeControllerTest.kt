@@ -1,0 +1,139 @@
+package dev.tinymcserver.app.core.server
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import dev.tinymcserver.app.core.backup.BackupManager
+import dev.tinymcserver.app.core.model.InstanceConfig
+import dev.tinymcserver.app.core.model.InstanceState
+import dev.tinymcserver.app.core.model.ServerInstance
+import dev.tinymcserver.app.core.storage.EulaManager
+import dev.tinymcserver.app.core.storage.InstanceStore
+import dev.tinymcserver.app.core.storage.Paths
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.nio.file.Files
+import java.util.jar.JarEntry
+import java.util.jar.JarOutputStream
+import java.util.zip.ZipFile
+
+/** 用本机的 java 启动一个模拟服务端（[FakeServer]），验证真实进程的启停、重启与在线备份 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = Application::class)
+class RuntimeControllerTest {
+
+    private val ctx: Application = ApplicationProvider.getApplicationContext()
+    private lateinit var inst: ServerInstance
+    private lateinit var dir: File
+    private lateinit var c: RuntimeController
+
+    @Before fun setUp() {
+        inst = ServerInstance(
+            InstanceStore.newId(),
+            InstanceConfig("t", "vanilla", "1.20.1", jreMajor = 17, xmsMb = 64, xmxMb = 128),
+            0L,
+        )
+        InstanceStore.add(ctx, inst)
+        dir = Paths.instanceDir(ctx, inst.id)
+        val java = Paths.jreJava(ctx, 17)
+        if (!java.exists()) {
+            java.parentFile!!.mkdirs()
+            Files.createSymbolicLink(java.toPath(), File(System.getProperty("java.home"), "bin/java").toPath())
+        }
+        JarOutputStream(File(dir, "server.jar").outputStream()).use { jar ->
+            jar.putNextEntry(JarEntry("META-INF/MANIFEST.MF"))
+            jar.write("Manifest-Version: 1.0\nMain-Class: FakeServer\n".toByteArray())
+            jar.closeEntry()
+            jar.putNextEntry(JarEntry("FakeServer.class"))
+            javaClass.classLoader!!.getResourceAsStream("FakeServer.class")!!.use { it.copyTo(jar) }
+            jar.closeEntry()
+        }
+        EulaManager.accept(dir)
+        c = ServerManager.controller(ctx, inst)
+    }
+
+    @After fun tearDown() { c.requestStop(); runBlocking { c.awaitExit(15_000) } }
+
+    private fun await(what: String, ok: () -> Boolean) {
+        val end = System.currentTimeMillis() + 30_000
+        while (!ok()) {
+            if (System.currentTimeMillis() > end) throw AssertionError("timeout: $what\n" + c.log.value.joinToString("\n"))
+            Thread.sleep(50)
+        }
+    }
+
+    private fun startReady() {
+        val before = File(dir, "commands.log").let { if (it.exists()) it.readLines().count { l -> l == "READY" } else 0 }
+        c.start()
+        await("ready") {
+            File(dir, "commands.log").let { it.exists() && it.readLines().count { l -> l == "READY" } > before }
+        }
+        await("ready line") { c.log.value.any { it.contains("Done (") } }
+    }
+
+    private fun awaitState(s: InstanceState) = await("state $s") { c.state.value.state == s }
+
+    @Test fun `stop then immediate restart gives a healthy second run`() {
+        startReady()
+        c.requestStop()
+        awaitState(InstanceState.STOPPED)
+        startReady()
+        assertEquals(InstanceState.RUNNING, c.state.value.state)
+    }
+
+    @Test fun `old stop timer does not kill the next run`() {
+        startReady()
+        c.requestStop()
+        awaitState(InstanceState.STOPPED)
+        startReady()
+        Thread.sleep(65_000)
+        assertEquals(InstanceState.RUNNING, c.state.value.state)
+    }
+
+    @Test fun `typing stop in the console is not a crash`() {
+        c.instance = inst.copy(config = inst.config.copy(autoRestart = true))
+        startReady()
+        c.sendCommand("stop")
+        awaitState(InstanceState.STOPPED)
+        assertFalse(c.needsKeepAlive)
+    }
+
+    @Test fun `crash schedules a restart and keeps the service alive`() {
+        c.instance = inst.copy(config = inst.config.copy(autoRestart = true))
+        startReady()
+        c.sendCommand("crash")
+        awaitState(InstanceState.CRASHED)
+        assertTrue(c.needsKeepAlive)
+        awaitState(InstanceState.RUNNING)
+    }
+
+    @Test fun `live backup pauses saving and resumes it`() {
+        startReady()
+        val zip = runBlocking { BackupManager.backup(ctx, inst, worldOnly = true) }
+        ZipFile(zip).use { z ->
+            val e = z.getEntry("world/level.dat")
+            assertEquals("flushed", z.getInputStream(e).reader().readText())
+        }
+        await("save-on") { File(dir, "commands.log").readLines().contains("save-on") }
+        val cmds = File(dir, "commands.log").readLines().filter { it.startsWith("save") }
+        assertEquals(listOf("save-off", "save-all flush", "save-on"), cmds)
+        assertThrows(IllegalStateException::class.java) { runBlocking { BackupManager.restore(ctx, inst, zip) } }
+    }
+
+    @Test fun `properties edits reach the instance at start`() {
+        File(dir, "server.properties").writeText("server-port=25999\nwhite-list=true\n")
+        startReady()
+        val saved = InstanceStore.load(ctx).first { it.id == inst.id }.config
+        assertEquals(25999, saved.port)
+        assertTrue(saved.whitelist)
+    }
+}

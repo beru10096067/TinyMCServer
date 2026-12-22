@@ -1,6 +1,11 @@
 package dev.tinymcserver.app.core.backup
 
 import android.content.Context
+import dev.tinymcserver.app.core.datapack.Datapacks
+import dev.tinymcserver.app.core.i18n.t
+import dev.tinymcserver.app.core.model.InstanceState
+import dev.tinymcserver.app.core.model.ServerInstance
+import dev.tinymcserver.app.core.server.ServerManager
 import dev.tinymcserver.app.core.storage.Paths
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -8,92 +13,76 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
-import dev.tinymcserver.app.core.i18n.t
 
 /** 实例备份 / 恢复（zip） */
 object BackupManager {
 
-    private val fmt = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
-
-    /** 备份实例（排除 backups 自身），仅世界 或 全量 */
+    /**
+     * 备份实例（排除 backups 自身），仅世界 或 全量。
+     * 运行中：先暂停自动保存并把世界完整写盘再打包，结束后恢复自动保存；
+     * 已停止：打包期间禁止启动。
+     */
     suspend fun backup(
         ctx: Context,
-        id: String,
+        inst: ServerInstance,
         worldOnly: Boolean,
-        onProgress: (Float, String) -> Unit = { _, _ -> },
+        onFile: (String) -> Unit = {},
     ): File = withContext(Dispatchers.IO) {
-        val dir = Paths.instanceDir(ctx, id)
-        val outDir = Paths.backupsDir(ctx, id)
-        val name = "${if (worldOnly) "world" else "full"}_${fmt.format(Date())}.zip"
-        val out = File(outDir, name)
+        val dir = Paths.instanceDir(ctx, inst.id)
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val out = File(Paths.backupsDir(ctx, inst.id), "${if (worldOnly) "world" else "full"}_$stamp.zip")
+        val controller = ServerManager.controller(ctx, inst)
 
-        val roots = if (worldOnly) {
-            listOf("world", "world_nether", "world_the_end", "world_end")
-                .map { File(dir, it) }.filter { it.exists() }
-        } else {
-            dir.listFiles()?.filter { it.name != "backups" }?.toList() ?: emptyList()
-        }
-
-        ZipOutputStream(out.outputStream().buffered()).use { zos ->
-            roots.forEach { r ->
-                zipInto(zos, r, r.name) { p, msg -> onProgress(p, msg) }
+        val pack: suspend () -> File = {
+            val roots = if (worldOnly) {
+                BackupArchive.worldRoots(dir, Datapacks.levelName(ctx, inst.id))
+            } else {
+                BackupArchive.fullRoots(dir)
             }
+            explained { BackupArchive.pack(dir, roots, out, onFile) }
         }
-        onProgress(1f, t("已生成 %s", out.name))
-        out
-    }
-
-    private fun zipInto(
-        zos: ZipOutputStream,
-        file: File,
-        base: String,
-        progress: (Float, String) -> Unit,
-    ) {
-        if (file.isDirectory) {
-            val children = file.listFiles() ?: return
-            if (children.isEmpty()) {
-                zos.putNextEntry(ZipEntry("$base/"))
-                zos.closeEntry()
+        val part = File(out.parentFile, "${out.name}.part")
+        try {
+            if (controller.state.value.state == InstanceState.RUNNING) {
+                controller.withSavingPaused(pack)
+            } else {
+                controller.withMaintenance(pack)
             }
-            children.forEach { zipInto(zos, it, "$base/${it.name}", progress) }
-        } else {
-            progress(0f, file.name)
-            zos.putNextEntry(ZipEntry(base))
-            file.inputStream().use { it.copyTo(zos) }
-            zos.closeEntry()
+            BackupArchive.publish(part, out)
+        } finally {
+            part.delete()
         }
     }
 
     fun list(ctx: Context, id: String): List<File> =
-        Paths.backupsDir(ctx, id).listFiles()?.sortedByDescending { it.name } ?: emptyList()
+        Paths.backupsDir(ctx, id).listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".zip") }
+            ?.sortedByDescending { it.lastModified() }
+            ?: emptyList()
 
+    /** 恢复备份；服务端必须已停止，恢复期间禁止启动 */
     suspend fun restore(
         ctx: Context,
-        id: String,
+        inst: ServerInstance,
         zip: File,
-        onProgress: (Float, String) -> Unit = { _, _ -> },
+        onFile: (String) -> Unit = {},
     ) = withContext(Dispatchers.IO) {
-        val dir = Paths.instanceDir(ctx, id)
-        ZipInputStream(zip.inputStream().buffered()).use { zis ->
-            var e: ZipEntry? = zis.nextEntry
-            while (e != null) {
-                val target = File(dir, e.name)
-                if (e.isDirectory) {
-                    target.mkdirs()
-                } else {
-                    target.parentFile?.mkdirs()
-                    target.outputStream().use { zis.copyTo(it) }
-                    onProgress(0f, e.name)
-                }
-                zis.closeEntry()
-                e = zis.nextEntry
-            }
+        ServerManager.controller(ctx, inst).withMaintenance {
+            explained { BackupArchive.unpack(zip, Paths.instanceDir(ctx, inst.id), onFile) }
         }
-        onProgress(1f, t("恢复完成"))
     }
 
     fun delete(zip: File): Boolean = zip.delete()
+
+    private inline fun <T> explained(block: () -> T): T = try {
+        block()
+    } catch (e: BackupArchive.ArchiveException) {
+        throw RuntimeException(
+            when (e.reason) {
+                BackupArchive.Reason.NO_WORLD -> t("没有找到世界目录，未生成备份")
+                BackupArchive.Reason.BAD_ZIP -> t("备份包已损坏，现有文件未改动")
+                BackupArchive.Reason.NO_SPACE -> t("存储空间不足，现有文件未改动")
+            }
+        )
+    }
 }

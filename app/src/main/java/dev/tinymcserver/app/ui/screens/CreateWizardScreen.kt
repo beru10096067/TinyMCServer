@@ -48,10 +48,12 @@ import androidx.navigation.NavController
 import dev.tinymcserver.app.core.model.InstanceConfig
 import dev.tinymcserver.app.core.model.ServerInstance
 import dev.tinymcserver.app.core.model.ServerType
+import dev.tinymcserver.app.core.server.ServerManager
 import dev.tinymcserver.app.core.server.VersionUtil
 import dev.tinymcserver.app.core.storage.EulaManager
 import dev.tinymcserver.app.core.storage.InstanceStore
 import dev.tinymcserver.app.core.storage.Paths
+import dev.tinymcserver.app.core.util.HeapAdvisor
 import dev.tinymcserver.app.core.util.ServerIcon
 import dev.tinymcserver.app.ui.AppViewModel
 import dev.tinymcserver.app.ui.components.FieldCard
@@ -67,7 +69,16 @@ import java.io.File
 fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val existing = remember(editId) { vm.instances.value.firstOrNull { it.id == editId } }
-    val base: InstanceConfig = existing?.config ?: InstanceStore.defaultConfig()
+    val totalRam = remember { HeapAdvisor.totalRamMb(ctx) }
+    // 编辑时以 server.properties 的当前内容为准，避免用旧值覆盖「配置」页里的改动
+    val base: InstanceConfig = remember(editId) {
+        existing?.let { vm.currentConfig(it) } ?: InstanceStore.defaultConfig().let {
+            val heap = HeapAdvisor.defaultXmx(totalRam)
+            it.copy(xmsMb = heap / 2, xmxMb = heap)
+        }
+    }
+    // 已有实例的设置若超过建议上限，保留原值可选
+    val maxHeap = maxOf(HeapAdvisor.maxXmx(totalRam), base.xmxMb)
 
     var name by remember { mutableStateOf(base.name) }
     var type by remember { mutableStateOf(base.type) }
@@ -264,17 +275,17 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
             FieldCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
-                        xms = 1024; xmx = 2048; viewDistance = 6; simDistance = 4
+                        xmx = minOf(2048, maxHeap); xms = minOf(1024, xmx); viewDistance = 6; simDistance = 4
                     }) { Text(t("低配")) }
                     OutlinedButton(onClick = {
-                        xms = 2048; xmx = 4096; viewDistance = 8; simDistance = 6
+                        xmx = minOf(4096, maxHeap); xms = minOf(2048, xmx); viewDistance = 8; simDistance = 6
                     }) { Text(t("均衡")) }
                     OutlinedButton(onClick = {
-                        xms = 4096; xmx = 6144; viewDistance = 10; simDistance = 8
+                        xmx = minOf(6144, maxHeap); xms = minOf(4096, xmx); viewDistance = 10; simDistance = 8
                     }) { Text(t("高性能")) }
                 }
-                IntStepper(t("初始内存 Xms"), xms, { xms = it }, 512, 16384, 512, " MB")
-                IntStepper(t("最大内存 Xmx"), xmx, { xmx = it }, 512, 16384, 512, " MB")
+                IntStepper(t("初始内存 Xms"), xms, { xms = it; if (xmx < it) xmx = it }, 512, maxHeap, 512, " MB")
+                IntStepper(t("最大内存 Xmx"), xmx, { xmx = it; if (xms > it) xms = it }, 512, maxHeap, 512, " MB")
                 Text(
                     t("建议 2GB 起步、4–6GB 舒适；上限受设备可用 RAM 限制。"),
                     style = MaterialTheme.typography.bodySmall,
@@ -348,7 +359,18 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
                         vm.toast(t("请先同意 Mojang EULA"))
                         return@Button
                     }
-                    val cfg = InstanceConfig(
+                    val versionChanged = existing != null &&
+                        (base.typeKey != type.key || base.mcVersion != mcVersion)
+                    if ((existing == null || versionChanged) && mcVersion.isBlank()) {
+                        vm.toast(t("请先选择 MC 版本"))
+                        return@Button
+                    }
+                    if (versionChanged && ServerManager.controllerOrNull(existing!!.id)?.needsKeepAlive == true) {
+                        vm.toast(t("更换服务端类型或版本前，请先停止服务端"))
+                        return@Button
+                    }
+                    // 在原配置上修改：GC / JIT 预设与额外参数不在本页，不能被重置
+                    val cfg = base.copy(
                         name = name.ifBlank { t("未命名服务器") },
                         typeKey = type.key,
                         mcVersion = mcVersion,
@@ -380,10 +402,17 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
                         }
                         return@Button
                     } else {
-                        vm.saveInstance(existing.copy(config = cfg, jarFile = type.jarFileName))
+                        val edited = existing.copy(config = cfg, jarFile = type.jarFileName)
+                        vm.saveEdited(edited)
                         pendingIcon?.let { ServerIcon.install(it, Paths.instanceDir(ctx, existing.id)) }
                         if (eulaAccepted || type == ServerType.VANILLA) EulaManager.accept(Paths.instanceDir(ctx, existing.id))
                         vm.toast(t("已保存"))
+                        if (versionChanged) {
+                            // 旧 jar 与新版本不符，删掉后重新下载；下载失败时控制台会提示未就绪
+                            val dir = Paths.instanceDir(ctx, existing.id)
+                            ServerType.entries.map { it.jarFileName }.distinct().forEach { File(dir, it).delete() }
+                            vm.prepareInstance(edited)
+                        }
                     }
                     if (nav.previousBackStackEntry != null) nav.popBackStack()
                 },

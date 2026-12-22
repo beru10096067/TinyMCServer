@@ -19,6 +19,12 @@ enum class ServerType(val key: String, val display: String) {
      */
     val jarFileName: String get() = if (this == FABRIC) "fabric-server.jar" else "server.jar"
 
+    /** 加载的是模组（mods/）而不是 Bukkit 系插件（plugins/） */
+    val isModLoader: Boolean get() = this == FABRIC
+
+    /** 模组 / 插件所在的目录名 */
+    val contentDirName: String get() = if (isModLoader) "mods" else "plugins"
+
     companion object {
         fun fromKey(k: String): ServerType = entries.firstOrNull { it.key == k } ?: VANILLA
     }
@@ -135,7 +141,6 @@ data class InstanceRuntime(
     val memoryUsedMb: Long = 0,
     val memoryMaxMb: Long = 0,
     val startedAt: Long = 0,
-    val lastLine: String = "",
     val exitCode: Int? = null,
     /** 异常退出后收集到的崩溃现场（hs_err 摘要 + logcat 片段） */
     val crashSummary: String = "",

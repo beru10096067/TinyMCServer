@@ -42,6 +42,7 @@ import androidx.navigation.NavController
 import dev.tinymcserver.app.core.storage.Paths
 import dev.tinymcserver.app.core.storage.ServerProperties
 import dev.tinymcserver.app.core.util.ServerIcon
+import dev.tinymcserver.app.core.util.writeTextAtomic
 import dev.tinymcserver.app.ui.AppViewModel
 import dev.tinymcserver.app.ui.components.InstanceIcon
 import dev.tinymcserver.app.ui.components.LabeledField
@@ -65,6 +66,10 @@ fun ServerConfigScreen(vm: AppViewModel, nav: NavController, id: String) {
     }
     val root = Paths.instanceDir(ctx, id)
     var tab by remember { mutableIntStateOf(0) }
+    val onSaved = {
+        vm.syncFromProperties(id)
+        vm.toast(t("已保存，下次启动生效"))
+    }
 
     Scaffold(
         topBar = {
@@ -86,8 +91,8 @@ fun ServerConfigScreen(vm: AppViewModel, nav: NavController, id: String) {
                 }
             }
             when (tab) {
-                0 -> PropertiesEditor(File(root, "server.properties")) {}
-                else -> RawEditor(File(root, "server.properties")) {}
+                0 -> PropertiesEditor(File(root, "server.properties"), onSaved)
+                else -> RawEditor(File(root, "server.properties"), onSaved)
             }
         }
     }
@@ -159,7 +164,7 @@ private fun RawEditor(file: File, onSaved: () -> Unit) {
             textStyle = MaterialTheme.typography.bodySmall,
         )
         Button(
-            onClick = { file.writeText(text); onSaved() },
+            onClick = { file.writeTextAtomic(text); onSaved() },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         ) { Text(t("保存")) }
     }

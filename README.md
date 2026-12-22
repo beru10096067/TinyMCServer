@@ -1,3 +1,12 @@
+> ## 個人用フォーク（TinyMC Personal）
+>
+> [TinyMCServer/TinyMCServer](https://github.com/TinyMCServer/TinyMCServer) v1.4.9（`e9967b6`）を 2026-12-22 に改変した**非公式の個人用版**です。ライセンスは元と同じ AGPL-3.0。
+> 変更点は [CHANGELOG.md](CHANGELOG.md) の `1.4.9-p1` を参照してください。
+>
+> - パッケージ名は `dev.tinymcserver.app.personal`。公式版と同時にインストールでき、データは共有しません。
+> - APK は GitHub Actions の「Build」→ Artifacts にあります。
+> - 以下の説明は元プロジェクトのものです。不具合を本家に報告しないでください。
+
 # [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&pause=1000&width=435&lines=%F0%9F%8E%AETinyMCserver)](https://git.io/typing-svg)
 
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&pause=1000&color=2FF743&width=435&lines=%E5%9C%A8+Android+%E4%B8%8A%E8%BF%90%E8%A1%8C+Minecraft+Java+%E6%9C%8D%E5%8A%A1%E5%99%A8;%E6%97%A0%E9%9C%80+Root+%C2%B7+%E6%97%A0%E9%9C%80+Termux+%C2%B7+%E6%97%A0%E9%9C%80%E7%94%B5%E8%84%91;%E6%94%AF%E6%8C%81+Paper+%2F+Purpur+%2F+Folia+%2F+Fabric+%E6%A0%B8%E5%BF%83)](https://git.io/typing-svg)

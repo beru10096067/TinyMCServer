@@ -14,15 +14,17 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,6 +40,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import dev.tinymcserver.app.core.backup.BackupManager
+import dev.tinymcserver.app.core.model.InstanceState
+import dev.tinymcserver.app.core.server.ServerManager
 import dev.tinymcserver.app.ui.AppViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -55,7 +59,13 @@ fun BackupScreen(vm: AppViewModel, nav: NavController, id: String) {
 
     var tick by remember { mutableIntStateOf(0) }
     var exportTarget by remember { mutableStateOf<File?>(null) }
-    val backups = remember(tick) { BackupManager.list(ctx, id) }
+    var pendingRestore by remember { mutableStateOf<File?>(null) }
+    val job by vm.backupJob.collectAsState()
+    val busy = job != null
+    val controller = remember(id) { ServerManager.controller(ctx, inst) }
+    val st by controller.state.collectAsState()
+    val stopped = st.state == InstanceState.STOPPED || st.state == InstanceState.CRASHED
+    val backups = remember(tick, busy) { BackupManager.list(ctx, id) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
@@ -92,32 +102,27 @@ fun BackupScreen(vm: AppViewModel, nav: NavController, id: String) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement =
                 androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = {
-                        scope.launch {
-                            runCatching {
-                                BackupManager.backup(ctx, id, worldOnly = false) { p, m ->
-                                    vm.toast(m)
-                                }
-                                tick++; vm.toast(t("全量备份完成"))
-                            }.onFailure { vm.toast(t("备份失败：%s", it.message)) }
-                        }
-                    },
+                    enabled = !busy,
+                    onClick = { vm.backup(inst, worldOnly = false) },
                     modifier = Modifier.weight(1f),
                 ) { Text(t("全量备份")) }
                 Button(
-                    onClick = {
-                        scope.launch {
-                            runCatching {
-                                BackupManager.backup(ctx, id, worldOnly = true)
-                                tick++; vm.toast(t("世界备份完成"))
-                            }.onFailure { vm.toast(t("备份失败：%s", it.message)) }
-                        }
-                    },
+                    enabled = !busy,
+                    onClick = { vm.backup(inst, worldOnly = true) },
                     modifier = Modifier.weight(1f),
                 ) { Text(t("仅世界")) }
             }
+            if (busy) {
+                LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+                Text(
+                    job?.second.orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+            }
             Text(
-                t("备份保存在实例目录 backups/ 下，可导出到外置存储。"),
+                t("备份保存在实例目录 backups/ 下，可导出到外置存储。") +
+                    if (stopped) "" else "\n" + t("恢复备份前请先停止服务端。"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -134,14 +139,10 @@ fun BackupScreen(vm: AppViewModel, nav: NavController, id: String) {
                                 Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodySmall,
                             )
-                            IconButton(onClick = {
-                                scope.launch {
-                                    runCatching {
-                                        BackupManager.restore(ctx, id, zip)
-                                        vm.toast(t("已从备份恢复"))
-                                    }.onFailure { vm.toast(t("恢复失败：%s", it.message)) }
-                                }
-                            }) { Icon(Icons.Filled.Restore, contentDescription = t("恢复")) }
+                            IconButton(
+                                enabled = !busy && stopped,
+                                onClick = { pendingRestore = zip },
+                            ) { Icon(Icons.Filled.Restore, contentDescription = t("恢复")) }
                             IconButton(onClick = {
                                 exportTarget = zip
                                 exportLauncher.launch(zip.name)
@@ -154,5 +155,20 @@ fun BackupScreen(vm: AppViewModel, nav: NavController, id: String) {
                 }
             }
         }
+    }
+
+    pendingRestore?.let { zip ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text(t("恢复备份")) },
+            text = { Text(t("将用「%s」替换当前的世界与文件，备份之后的改动会丢失。", zip.name)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null
+                    vm.restore(inst, zip)
+                }) { Text(t("恢复")) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text(t("取消")) } },
+        )
     }
 }

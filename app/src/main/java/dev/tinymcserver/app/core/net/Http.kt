@@ -7,6 +7,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 import dev.tinymcserver.app.core.i18n.t
+import dev.tinymcserver.app.core.util.replaceTo
 
 /** 统一网络访问（含下载与进度回调） */
 object Http {
@@ -86,43 +87,51 @@ object Http {
     }
 
     /**
-     * 下载到文件。
-     * @param isCancelled 每读一块前轮询；返回 true 则抛 CancellationException 终止并保留半成品供调用方清理。
-     * @param expectedSize 期望字节数（>0 时校验）；不符则删除文件并抛异常，避免半截文件被当成可用资源。
+     * 下载到文件：先写到同目录的 `.part`，长度与 [verify] 都通过后才替换 [dest]。
+     * 任何一步失败或取消都只删除 `.part`，已有的 [dest] 原样保留。
+     * @param isCancelled 每读一块前轮询；返回 true 则抛 CancellationException 终止。
+     * @param expectedSize 期望字节数（>0 时校验）。
+     * @param verify 对下载完的临时文件做额外校验，不通过时抛异常。
      */
     fun download(
         url: String,
         dest: File,
         isCancelled: () -> Boolean = { false },
         expectedSize: Long = 0L,
+        verify: (File) -> Unit = {},
         onProgress: (Long, Long) -> Unit = { _, _ -> },
     ) {
+        val part = File(dest.parentFile, "${dest.name}.part")
         val req = Request.Builder().url(url).header("User-Agent", UA).build()
-        client.newCall(req).execute().use { r ->
-            if (!r.isSuccessful) throw RuntimeException("HTTP ${r.code} @ $url")
-            val body = r.body ?: throw RuntimeException("empty body @ $url")
-            val total = body.contentLength()
-            dest.parentFile?.mkdirs()
-            body.byteStream().use { ins ->
-                FileOutputStream(dest).use { outs ->
-                    val buf = ByteArray(128 * 1024)
-                    var read = 0L
-                    while (true) {
-                        if (isCancelled()) throw CancellationException(t("下载已取消"))
-                        val n = ins.read(buf)
-                        if (n < 0) break
-                        outs.write(buf, 0, n)
-                        read += n
-                        onProgress(read, total)
+        try {
+            client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) throw RuntimeException("HTTP ${r.code} @ $url")
+                val body = r.body ?: throw RuntimeException("empty body @ $url")
+                val total = body.contentLength()
+                dest.parentFile?.mkdirs()
+                body.byteStream().use { ins ->
+                    FileOutputStream(part).use { outs ->
+                        val buf = ByteArray(128 * 1024)
+                        var read = 0L
+                        while (true) {
+                            if (isCancelled()) throw CancellationException(t("下载已取消"))
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            outs.write(buf, 0, n)
+                            read += n
+                            onProgress(read, total)
+                        }
                     }
                 }
             }
-        }
-        val expect = if (expectedSize > 0) expectedSize else -1L
-        if (expect > 0 && dest.length() != expect) {
-            val got = dest.length()
-            runCatching { dest.delete() }
-            throw RuntimeException(t("下载不完整（%s / %s 字节），已删除，请重试", got, expect))
+            val got = part.length()
+            if (expectedSize > 0 && got != expectedSize) {
+                throw RuntimeException(t("下载不完整（%s / %s 字节），已删除，请重试", got, expectedSize))
+            }
+            verify(part)
+            part.replaceTo(dest)
+        } finally {
+            part.delete()
         }
     }
 

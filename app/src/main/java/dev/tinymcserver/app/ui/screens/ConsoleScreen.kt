@@ -56,6 +56,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -74,7 +75,6 @@ import androidx.navigation.NavController
 import dev.tinymcserver.app.core.model.GcPreset
 import dev.tinymcserver.app.core.model.InstanceState
 import dev.tinymcserver.app.core.model.JitPreset
-import dev.tinymcserver.app.core.model.ServerType
 import dev.tinymcserver.app.core.net.NetUtil
 import dev.tinymcserver.app.core.runtime.JreSelfTest
 import dev.tinymcserver.app.core.server.LaunchArgs
@@ -86,6 +86,7 @@ import dev.tinymcserver.app.core.service.ServerService
 import dev.tinymcserver.app.core.storage.Paths
 import dev.tinymcserver.app.ui.AppViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -159,12 +160,20 @@ fun ConsoleScreen(vm: AppViewModel, nav: NavController, id: String) {
     LaunchedEffect(log) {
         if (log.isNotEmpty() && atBottom) listState.scrollToItem(log.lastIndex)
     }
-    LaunchedEffect(Unit) { vm.refresh() }
+    // 启动时会把 server.properties 的改动同步回实例，状态变化后重新读取
+    LaunchedEffect(st.state) { vm.refresh() }
 
     val running = st.state == InstanceState.RUNNING || st.state == InstanceState.STARTING
     val ready = jarReady && jreReady
-    val ip = NetUtil.localIpv4()
-    val crashed = st.exitCode != null && st.exitCode != 0
+    // 枚举网卡较慢，放到后台定时刷新，不在每次重组时执行
+    val ip by produceState<String?>(null) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { NetUtil.localIpv4() }
+            delay(10_000)
+        }
+    }
+    val stopping = st.state == InstanceState.STOPPING
+    val crashed = st.state == InstanceState.CRASHED && st.exitCode != null
 
     Scaffold(
         topBar = {
@@ -176,7 +185,7 @@ fun ConsoleScreen(vm: AppViewModel, nav: NavController, id: String) {
                     }
                 },
                 actions = {
-                    TextButton(onClick = {
+                    TextButton(enabled = !stopping, onClick = {
                         if (running) {
                             controller.requestStop()
                         } else if (!ready) {
@@ -187,10 +196,10 @@ fun ConsoleScreen(vm: AppViewModel, nav: NavController, id: String) {
                         }
                     }) {
                         Icon(
-                            if (running) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                            if (running || stopping) Icons.Filled.Stop else Icons.Filled.PlayArrow,
                             contentDescription = null,
                         )
-                        Text(if (running) t("停止") else t("启动"))
+                        Text(if (stopping) t("停止中") else if (running) t("停止") else t("启动"))
                     }
                 },
             )
@@ -353,7 +362,7 @@ fun ConsoleScreen(vm: AppViewModel, nav: NavController, id: String) {
                         OutlinedButton(onClick = { nav.navigate("storage/$id") }) { Text(t("存储用量")) }
                         OutlinedButton(onClick = { nav.navigate("backups/$id") }) { Text(t("备份")) }
                         OutlinedButton(onClick = { nav.navigate("pluginimport/$id") }) {
-                            Text(if (inst.config.type == ServerType.FABRIC) t("导入模组") else t("导入插件"))
+                            Text(if (inst.config.type.isModLoader) t("导入模组") else t("导入插件"))
                         }
                         OutlinedButton(onClick = { nav.navigate("datapacks/$id") }) {
                             Text(t("导入数据包"))

@@ -215,7 +215,7 @@ object JreSelfTest {
         val out = ArrayList<File>()
         for (d in dirs) {
             (d.listFiles() ?: emptyArray()).forEach { f ->
-                if (f.isFile && f.name.startsWith("hs_err_pid") && f.name.endsWith(".log")) out.add(f)
+                if (f.isFile && CrashDiagnostics.isReport(f.name)) out.add(f)
             }
         }
         return out.sortedByDescending { it.lastModified() }

@@ -1,6 +1,7 @@
 package dev.tinymcserver.app.core.storage
 
 import dev.tinymcserver.app.core.model.InstanceConfig
+import dev.tinymcserver.app.core.util.writeTextAtomic
 import java.io.File
 import java.util.LinkedHashMap
 import dev.tinymcserver.app.core.i18n.t
@@ -107,11 +108,46 @@ object ServerProperties {
     fun read(file: File): String = if (file.exists()) file.readText() else ""
 
     fun write(file: File, map: Map<String, String>) {
-        file.parentFile?.mkdirs()
-        file.writeText(serialize(map))
+        file.writeTextAtomic(serialize(map))
     }
 
-    /** 将创建向导配置写入 server.properties（保留已有其它键） */
+    /**
+     * 以 server.properties 为准更新实例配置：「配置」页、文本编辑器以及服务端自己
+     * （例如 /whitelist on）改过的值都不会在下次启动时被创建时的设置覆盖。
+     * 缺失或无法解析的项沿用实例里的值。
+     */
+    fun mergeInto(cfg: InstanceConfig, file: File): InstanceConfig {
+        if (!file.isFile) return cfg
+        val map = parse(file.readText())
+        fun int(key: String, current: Int, range: IntRange) =
+            map[key]?.toIntOrNull()?.takeIf { it in range } ?: current
+        fun bool(key: String, current: Boolean) =
+            map[key]?.lowercase()?.toBooleanStrictOrNull() ?: current
+        return cfg.copy(
+            port = int("server-port", cfg.port, 1..65535),
+            onlineMode = bool("online-mode", cfg.onlineMode),
+            difficulty = map["difficulty"]?.takeIf { it.isNotBlank() } ?: cfg.difficulty,
+            viewDistance = int("view-distance", cfg.viewDistance, 2..64),
+            simulationDistance = int("simulation-distance", cfg.simulationDistance, 2..64),
+            maxPlayers = int("max-players", cfg.maxPlayers, 0..Int.MAX_VALUE),
+            whitelist = bool("white-list", cfg.whitelist),
+            motd = map["motd"]?.let(::unescape) ?: cfg.motd,
+        )
+    }
+
+    private val ESCAPED = Regex("""\\(?:u([0-9a-fA-F]{4})|([:=#!]))""")
+
+    /** 服务端回写时会把非 ASCII 字符转成 \\uXXXX，并转义 : = # !，显示前还原 */
+    internal fun unescape(s: String): String = ESCAPED.replace(s) { m ->
+        m.groupValues[1].takeIf { it.isNotEmpty() }?.toInt(16)?.toChar()?.toString() ?: m.groupValues[2]
+    }
+
+    /** 旧版服务端按 Latin-1 读取该文件，非 ASCII 字符一律写成 \\uXXXX 才不会乱码 */
+    internal fun escape(s: String): String = buildString {
+        s.forEach { c -> if (c.code in 0x20..0x7E) append(c) else append("\\u%04X".format(c.code)) }
+    }
+
+    /** 将实例配置写入 server.properties（保留已有其它键） */
     fun applyConfig(file: File, cfg: InstanceConfig) {
         val map = if (file.exists()) parse(file.readText()) else LinkedHashMap()
         map["server-port"] = cfg.port.toString()
@@ -121,12 +157,13 @@ object ServerProperties {
         map["simulation-distance"] = cfg.simulationDistance.toString()
         map["max-players"] = cfg.maxPlayers.toString()
         map["white-list"] = cfg.whitelist.toString()
-        map["motd"] = cfg.motd
+        map["motd"] = escape(cfg.motd)
         if (!map.containsKey("level-name")) map["level-name"] = "world"
         if (!map.containsKey("enable-command-block")) map["enable-command-block"] = "true"
         if (!map.containsKey("spawn-protection")) map["spawn-protection"] = "16"
         if (!map.containsKey("gamemode")) map["gamemode"] = "survival"
-        write(file, map)
+        // 内容没变就不碰文件
+        if (!file.exists() || parse(file.readText()) != map) write(file, map)
     }
 }
 

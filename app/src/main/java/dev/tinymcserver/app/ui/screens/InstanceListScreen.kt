@@ -128,7 +128,6 @@ fun InstanceListScreen(vm: AppViewModel, nav: NavController) {
             text = { Text(t("将删除「%s」及其世界、配置与备份，不可恢复。", inst.config.name)) },
             confirmButton = {
                 TextButton(onClick = {
-                    ServerManager.controllerOrNull(inst.id)?.forceKill()
                     vm.deleteInstance(inst.id)
                     pendingDelete = null
                 }) { Text(t("删除")) }

@@ -45,9 +45,10 @@ object Settings {
         get() = ctxHolder?.let { sp(it).getBoolean("sanitize_shared_logs", true) } ?: true
         set(v) { ctxHolder?.let { sp(it).edit().putBoolean("sanitize_shared_logs", v).apply() } }
 
-    // 启动时自动检查新版本（默认开）
+    // 启动时自动检查新版本。更新源是上游项目，其 APK 与本分支的包名、签名都不同，
+    // 装上会变成另一个应用，所以默认关闭；仍可在「检查更新」页手动查看上游动态。
     var autoCheckUpdate: Boolean
-        get() = ctxHolder?.let { sp(it).getBoolean("auto_check_update", true) } ?: true
+        get() = ctxHolder?.let { sp(it).getBoolean("auto_check_update", false) } ?: false
         set(v) { ctxHolder?.let { sp(it).edit().putBoolean("auto_check_update", v).apply() } }
 
     // 首次启动的「开始之前」提示是否已确认（确认过就不再显示）

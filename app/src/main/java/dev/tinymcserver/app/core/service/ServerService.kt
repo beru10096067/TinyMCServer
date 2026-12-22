@@ -71,11 +71,8 @@ class ServerService : Service() {
     private suspend fun supervise() {
         var emptyStreak = 0
         while (true) {
-            val running = ServerManager.all().filter {
-                it.state.value.state == InstanceState.RUNNING ||
-                    it.state.value.state == InstanceState.STARTING
-            }
-            if (running.isEmpty()) {
+            // 停止过程（保存世界）与自动重启的等待期同样需要保活
+            if (ServerManager.all().none { it.needsKeepAlive }) {
                 // 宽限期：启动瞬间控制器可能还没进入 STARTING，避免被立刻停掉
                 emptyStreak++
                 if (emptyStreak >= 5) {
@@ -93,7 +90,8 @@ class ServerService : Service() {
 
     private fun buildNotification(): Notification {
         val running = ServerManager.all().filter {
-            it.state.value.state == InstanceState.RUNNING
+            it.state.value.state == InstanceState.RUNNING ||
+                it.state.value.state == InstanceState.STOPPING
         }
         val title = if (running.isEmpty()) "Tiny MC Server" else t("服务端运行中 (%s)", running.size)
         val text = running.joinToString("  ·  ") { c ->

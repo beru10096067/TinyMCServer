@@ -26,13 +26,14 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.tinymcserver.app"
+        // 与上游不同的包名：可以和官方版同时安装，也不会被官方 APK 覆盖
+        applicationId = "dev.tinymcserver.app.personal"
         minSdk = 26
         // 关键：Android 10+ 中 targetSdk>=29 的应用被禁止 exec 私有目录内的文件（W^X）。
         // 内置 JRE 必须从私有目录执行 java，因此保持 targetSdk=28 走兼容域（Termux 同款方案）。
         targetSdk = 28
-        versionCode = 24
-        versionName = "1.4.9"
+        versionCode = 2401
+        versionName = "1.4.9-p1"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -40,7 +41,10 @@ android {
         release {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("release")
+            // 没有配置密钥时退回调试签名，保证 clone 下来就能构建
+            signingConfig = signingConfigs.getByName(
+                if (keystoreProps.getProperty("RELEASE_STORE_FILE") != null) "release" else "debug"
+            )
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         debug {
@@ -64,6 +68,10 @@ android {
 
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/DEPENDENCIES", "META-INF/LICENSE*")
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     lint {
@@ -91,4 +99,8 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.test:core:1.6.1")
 }

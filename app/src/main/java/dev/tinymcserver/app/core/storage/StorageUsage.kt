@@ -62,7 +62,7 @@ object StorageUsage {
                 f.name == "backups" -> {
                     sizeOf(f).let { backupBytes += it.first; backupFiles += it.second }
                 }
-                f.name == "plugins" -> {
+                f.name == "plugins" || f.name == "mods" -> {
                     sizeOf(f).let { pluginBytes += it.first; pluginFiles += it.second }
                 }
                 f.name == "logs" -> {

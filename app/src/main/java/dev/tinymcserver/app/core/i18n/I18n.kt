@@ -22,7 +22,7 @@ enum class AppLanguage(val code: String, val displayName: String) {
  *
  * - 启动时 [init] 读取用户偏好；若从未设置过，则按系统语言自动选择并写回。
  * - 切换语言时 [revision] 自增；Compose 读取它即可自动重组，无需重建 Activity，因此不会闪烁。
- * - 未收录的文案回退为中文原文。
+ * - 未收录的文案先回退为英文，再回退为中文原文。
  */
 object I18n {
     private const val PREF = "tinymc_settings"
@@ -80,7 +80,7 @@ object I18n {
     }
 
     fun translate(zh: String): String =
-        if (current == AppLanguage.ZH) zh else table[zh] ?: zh
+        if (current == AppLanguage.ZH) zh else table[zh] ?: EN_TABLE[zh] ?: zh
 }
 
 /**

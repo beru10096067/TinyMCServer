@@ -23,7 +23,8 @@ object LaunchArgs {
         val args = mutableListOf<String>()
 
         args += java
-        args += "-Xms${cfg.xmsMb}M"
+        // Xms 大于 Xmx 时 JVM 会直接拒绝启动
+        args += "-Xms${minOf(cfg.xmsMb, cfg.xmxMb)}M"
         args += "-Xmx${cfg.xmxMb}M"
 
         // ---------- Android 平台适配 ----------

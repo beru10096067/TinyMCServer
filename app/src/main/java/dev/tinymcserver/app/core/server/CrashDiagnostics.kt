@@ -9,7 +9,7 @@ import dev.tinymcserver.app.core.i18n.t
  *
  * 为什么需要它：Android 上 `java` 子进程被原生层 abort 时，App 只能拿到一个退出码（134/139…），
  * 真正的死因写在两个地方：
- *  1. JVM 自己写的 `hs_err_pid<pid>.log`（我们通过 -XX:ErrorFile 固定到实例目录，App 读得到）
+ *  1. JVM 自己写的 `hs_err_<pid>.log`（我们通过 -XX:ErrorFile 固定到实例目录，App 读得到）
  *  2. logcat 的 crash buffer —— java 子进程与 App 同 UID，所以 App 有权限读到自己这条记录
  * 两者都抓下来，用户即使看不懂，也能把内容发回来定位。
  */
@@ -26,10 +26,16 @@ object CrashDiagnostics {
         else -> t("退出码 %s", code)
     }
 
-    /** 读取最新的一份 hs_err_pid*.log，返回 (文件, 摘要) */
-    fun readHsErr(dir: File): Pair<File, String>? {
+    /**
+     * 是否为 JVM 崩溃报告。
+     * JVM 只把 ErrorFile 里的 %p 换成数字，所以文件名是 hs_err_1234.log 而不是 hs_err_pid1234.log。
+     */
+    fun isReport(name: String): Boolean = name.startsWith("hs_err_") && name.endsWith(".log")
+
+    /** 读取 [since] 之后最新的一份崩溃报告，返回 (文件, 摘要) */
+    fun readHsErr(dir: File, since: Long = 0L): Pair<File, String>? {
         val f = (dir.listFiles() ?: return null)
-            .filter { it.isFile && it.name.startsWith("hs_err_pid") && it.name.endsWith(".log") }
+            .filter { it.isFile && isReport(it.name) && it.lastModified() >= since }
             .maxByOrNull { it.lastModified() } ?: return null
 
         val lines = runCatching { f.readLines() }.getOrNull() ?: return null
@@ -61,7 +67,7 @@ object CrashDiagnostics {
     /** 实例目录下所有崩溃报告文件名（用于列表展示） */
     fun listReports(dir: File): List<String> =
         (dir.listFiles() ?: emptyArray())
-            .filter { it.isFile && it.name.startsWith("hs_err_pid") }
+            .filter { it.isFile && isReport(it.name) }
             .sortedByDescending { it.lastModified() }
             .map { it.name }
 
