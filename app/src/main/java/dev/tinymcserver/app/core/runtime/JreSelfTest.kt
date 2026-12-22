@@ -185,18 +185,12 @@ object JreSelfTest {
     private fun ensureProbeJar(ctx: Context): File? {
         val jar = File(ctx.cacheDir, "pmcs-selftest.jar")
         val ok = runCatching {
-            val ins = ctx.assets.open(PROBE_ASSET)
-            val bytes = ins.use { it.readBytes() }
-            ins.close()
-            if (bytes.isEmpty()) false
-            else {
-                if (jar.exists() && jar.length() == bytes.size.toLong()) {
-                    true // 大小一致视为已是最新（探测 jar 极小，改版必定改大小）
-                } else {
-                    jar.outputStream().use { it.write(bytes) }
-                    true
-                }
+            val bytes = ctx.assets.open(PROBE_ASSET).use { it.readBytes() }
+            // 按内容比较：只比大小会让更新 APK 后仍沿用旧 jar
+            if (bytes.isNotEmpty() && !(jar.exists() && jar.readBytes().contentEquals(bytes))) {
+                jar.writeBytes(bytes)
             }
+            bytes.isNotEmpty()
         }.getOrDefault(false)
         return if (ok && jar.exists() && jar.length() > 0L) jar else null
     }
