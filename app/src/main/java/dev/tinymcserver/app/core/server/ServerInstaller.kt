@@ -2,7 +2,6 @@ package dev.tinymcserver.app.core.server
 
 import android.content.Context
 import dev.tinymcserver.app.core.model.ServerInstance
-import dev.tinymcserver.app.core.model.ServerType
 import dev.tinymcserver.app.core.net.Http
 import dev.tinymcserver.app.core.storage.Paths
 import dev.tinymcserver.app.core.storage.Settings
@@ -22,7 +21,7 @@ object ServerInstaller {
         onProgress: (Float, String) -> Unit = { _, _ -> },
     ): File = withContext(Dispatchers.IO) {
         Settings.attach(ctx)
-        if (instance.config.type == ServerType.FORGE) {
+        if (instance.config.type.usesInstaller) {
             return@withContext ForgeInstaller.install(ctx, instance, isCancelled, onProgress)
         }
         val dir = Paths.instanceDir(ctx, instance.id)

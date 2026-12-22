@@ -85,8 +85,9 @@ class RuntimeControllerTest {
         File(dir, "mode").writeText(mode)
         val installer = File(dir, "forge-installer.jar")
         writeJar(installer, "FakeForgeInstaller", "FakeServer")
+        val build = ServerProvider.LoaderBuild("", "net.minecraftforge:forge", "1.20.1-47.4.0")
         return runBlocking {
-            ForgeInstaller.run(Paths.jreHome(ctx, 17), inst.config, dir, installer, "1.20.1-47.4.0", isCancelled) { _, _ -> }
+            ForgeInstaller.run(Paths.jreHome(ctx, 17), inst.config, dir, installer, build, isCancelled) { _, _ -> }
         }
     }
 
@@ -174,6 +175,11 @@ class RuntimeControllerTest {
         assertTrue(pid > 0)
         c.requestStop()
         awaitState(InstanceState.STOPPED)
+    }
+
+    @Test fun `forge without an args file starts from the shim jar`() {
+        assertEquals("-jar forge-1.20.1-47.4.0-shim.jar\n", installForge("shim").readText())
+        startReady()
     }
 
     @Test fun `forge installer that exits 0 without installing is a failure`() {

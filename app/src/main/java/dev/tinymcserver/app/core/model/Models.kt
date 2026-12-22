@@ -11,24 +11,28 @@ enum class ServerType(val key: String, val display: String) {
     FOLIA("folia", "Folia"),
     GALE("gale", "Gale"),
     FABRIC("fabric", "Fabric"),
-    FORGE("forge", "Forge");
+    FORGE("forge", "Forge"),
+    NEOFORGE("neoforge", "NeoForge");
 
     /**
      * 实例里保存服务端 jar 的文件名。
      * Fabric 的启动器 jar 首次启动会自己下载原版服务端到同目录的 server.jar，
      * 所以启动器本身不能也叫 server.jar，否则会被当成原版服务端。
-     * Forge 没有可直接 -jar 的服务端：安装器生成的 unix_args.txt 才是启动入口，
+     * Forge / NeoForge 没有可直接 -jar 的服务端：安装器生成的 unix_args.txt 才是启动入口，
      * 安装成功后把它复制到实例根目录，因此“该文件存在”= 安装完整。
      */
     val jarFileName: String
         get() = when (this) {
             FABRIC -> "fabric-server.jar"
-            FORGE -> FORGE_ARGS_FILE
+            FORGE, NEOFORGE -> FORGE_ARGS_FILE
             else -> "server.jar"
         }
 
+    /** 需要用内置 JRE 运行官方安装器，并从参数文件启动 */
+    val usesInstaller: Boolean get() = this == FORGE || this == NEOFORGE
+
     /** 加载的是模组（mods/）而不是 Bukkit 系插件（plugins/） */
-    val isModLoader: Boolean get() = this == FABRIC || this == FORGE
+    val isModLoader: Boolean get() = this == FABRIC || usesInstaller
 
     /** 模组 / 插件所在的目录名 */
     val contentDirName: String get() = if (isModLoader) "mods" else "plugins"

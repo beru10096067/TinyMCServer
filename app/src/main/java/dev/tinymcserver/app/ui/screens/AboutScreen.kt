@@ -82,7 +82,7 @@ fun AboutScreen(nav: NavController) {
 
             Section(t("它能做什么"))
             Bullet(t("不做客户端渲染、不集成 Termux、不要求 root。"))
-            Bullet(t("一键创建并启动 Vanilla / Paper / Purpur / Folia / Gale / Fabric / Forge 服务端。"))
+            Bullet(t("一键创建并启动 Vanilla / Paper / Purpur / Folia / Gale / Fabric / Forge / NeoForge 服务端。"))
             Bullet(t("控制台实时日志、命令输入、内存/玩家/TPS 状态。"))
             Bullet(t("server.properties 可视化编辑、插件搜索下载、世界备份/导出。"))
             Bullet(t("前台服务 + WakeLock/WifiLock 保活，通知栏显示运行状态。"))

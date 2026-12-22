@@ -60,14 +60,40 @@ class ServerRulesTest {
     @Test fun `mods folder only for mod loaders`() {
         assertEquals("mods", ServerType.FABRIC.contentDirName)
         assertEquals("mods", ServerType.FORGE.contentDirName)
+        assertEquals("mods", ServerType.NEOFORGE.contentDirName)
         assertEquals("plugins", ServerType.PAPER.contentDirName)
     }
 
-    @Test fun `forge build prefers recommended over latest`() {
-        val promos = """{"promos":{"1.20.1-latest":"47.4.9","1.20.1-recommended":"47.4.0","1.21-latest":"51.0.33"}}"""
-        assertEquals("1.20.1-47.4.0", ServerProvider.parseForgeBuild(promos, "1.20.1"))
-        assertEquals("1.21-51.0.33", ServerProvider.parseForgeBuild(promos, "1.21"))
+    @Test fun `forge versions and builds`() {
+        val promos = """{"promos":{"1.16.5-recommended":"36.2.34","1.7.10_pre4-latest":"10.12.2.1149",
+            "1.20.1-latest":"47.4.9","1.20.1-recommended":"47.4.0","1.21-latest":"51.0.33","1.21.10-latest":"60.1.18","26.2-latest":"65.1.10"}}"""
+        assertEquals(listOf("26.2", "1.21.10", "1.21", "1.20.1"), ServerProvider.parseForgeVersions(promos))
+        val b = ServerProvider.parseForgeBuild(promos, "1.20.1")!!
+        assertEquals("1.20.1-47.4.0", b.version)
+        assertEquals(
+            "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.0/forge-1.20.1-47.4.0-installer.jar",
+            b.installerUrl,
+        )
+        assertEquals("1.21-51.0.33", ServerProvider.parseForgeBuild(promos, "1.21")!!.version)
         assertNull(ServerProvider.parseForgeBuild(promos, "1.18"))
+    }
+
+    @Test fun `neoforge versions map to minecraft versions`() {
+        fun xml(vararg v: String) = v.joinToString("") { "<version>$it</version>" }
+        val m = ServerProvider.parseNeoForge(
+            xml(
+                "26.1.0.0-alpha.1+snapshot-1", "26.1.0.19-beta", "26.1.2.9", "26.1.2.130", "26.1.2.131-beta", "26.2.0.95",
+                "20.4.253", "20.4.90", "21.0.167", "21.10.64", "0.25w14craftmine.3-beta",
+            ),
+            xml("1.20.1-47.1.99", "1.20.1-47.1.106", "47.1.82"),
+        ).mapValues { it.value.version }
+        assertEquals(
+            mapOf(
+                "26.1" to "26.1.0.19-beta", "26.1.2" to "26.1.2.130", "26.2" to "26.2.0.95", "1.20.4" to "20.4.253",
+                "1.21" to "21.0.167", "1.21.10" to "21.10.64", "1.20.1" to "1.20.1-47.1.106",
+            ),
+            m,
+        )
     }
 
     @Test fun `only forge starts from an args file`() {

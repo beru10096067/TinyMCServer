@@ -47,7 +47,8 @@ object ServerProvider {
             ServerType.PURPUR -> purpurVersions()
             ServerType.GALE -> galeVersions()
             ServerType.FABRIC -> fabricVersions()
-            ServerType.FORGE -> FORGE_MC_VERSIONS
+            ServerType.FORGE -> parseForgeVersions(Http.get(FORGE_PROMOTIONS))
+            ServerType.NEOFORGE -> neoForgeBuilds().keys.sortedWith { a, b -> VersionUtil.compare(b, a) }
         }
         val stable = raw.filter { VersionUtil.isStable(it) }
         if (stable.isEmpty()) {
@@ -79,7 +80,7 @@ object ServerProvider {
         ServerType.PURPUR -> purpurDownload(version)
         ServerType.GALE -> galeDownload(version)
         ServerType.FABRIC -> fabricDownload(version)
-        ServerType.FORGE -> forgeInstaller(forgeBuild(version))
+        ServerType.FORGE, ServerType.NEOFORGE -> installerDownload(loaderBuild(type, version))
     }
 
     fun serverJarUrl(type: ServerType, version: String): String = when (type) {
@@ -89,7 +90,7 @@ object ServerProvider {
         ServerType.PURPUR -> "$PURPUR_API/purpur/$version/latest/download"
         ServerType.GALE -> galeJar(version)
         ServerType.FABRIC -> fabricDownload(version).url
-        ServerType.FORGE -> forgeInstaller(forgeBuild(version)).url
+        ServerType.FORGE, ServerType.NEOFORGE -> loaderBuild(type, version).installerUrl
     }
 
     // ---------------- Vanilla ----------------
@@ -309,29 +310,96 @@ object ServerProvider {
         )
     }
 
-    // ---------------- Forge ----------------
+    // ---------------- Forge / NeoForge ----------------
 
-    private const val FORGE_MAVEN = "https://maven.minecraftforge.net/net/minecraftforge/forge"
     private const val FORGE_PROMOTIONS =
         "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"
+    private const val NEOFORGE_RELEASES = "https://maven.neoforged.net/releases"
+    private const val NEOFORGE_LEGACY_MC = "1.20.1"
 
-    /** 目前只支持这个版本：其他版本的安装器与启动方式没有验证过 */
-    private val FORGE_MC_VERSIONS = listOf("1.20.1")
-
-    /** 推荐版的完整版本号（如 1.20.1-47.4.0）；没有推荐版时用最新版 */
-    fun forgeBuild(mcVersion: String): String =
-        parseForgeBuild(Http.get(FORGE_PROMOTIONS), mcVersion)
-            ?: throw RuntimeException(t("Forge 没有 %s 的构建", mcVersion))
-
-    internal fun parseForgeBuild(promotions: String, mcVersion: String): String? {
-        val promos = json.parseToJsonElement(promotions).jsonObject["promos"]?.jsonObject ?: return null
-        val build = promos["$mcVersion-recommended"] ?: promos["$mcVersion-latest"] ?: return null
-        return "$mcVersion-${build.jsonPrimitive.content}"
+    /**
+     * 一个 Forge / NeoForge 构建。
+     * [path] 是它在 maven 仓库与实例 libraries/ 下共同的相对目录，[version] 是其中的版本号。
+     */
+    data class LoaderBuild(val repo: String, val artifact: String, val version: String) {
+        val path: String get() = "${artifact.replace('.', '/').replace(':', '/')}/$version"
+        val installerUrl: String get() = "$repo/$path/${artifact.substringAfter(':')}-$version-installer.jar"
+        /** 安装器生成的启动参数文件（相对实例目录） */
+        val argsPath: String get() = "libraries/$path/unix_args.txt"
+        /** Forge 1.20.3 起放在实例根目录的启动 jar */
+        val shimName: String get() = "${artifact.substringAfter(':')}-$version-shim.jar"
     }
 
-    fun forgeInstaller(build: String): ServerDownload {
-        val url = "$FORGE_MAVEN/$build/forge-$build-installer.jar"
-        return ServerDownload(url = url, algorithm = "SHA-1", checksum = Http.get("$url.sha1").trim())
+    fun loaderBuild(type: ServerType, mcVersion: String): LoaderBuild {
+        val build = when (type) {
+            ServerType.FORGE -> parseForgeBuild(Http.get(FORGE_PROMOTIONS), mcVersion)
+            ServerType.NEOFORGE -> neoForgeBuilds()[mcVersion]
+            else -> null
+        }
+        return build ?: throw RuntimeException(t("%s 没有 %s 的构建", type.display, mcVersion))
+    }
+
+    fun installerDownload(build: LoaderBuild): ServerDownload = ServerDownload(
+        url = build.installerUrl,
+        algorithm = "SHA-1",
+        checksum = Http.get("${build.installerUrl}.sha1").trim(),
+    )
+
+    private fun forgePromotions(body: String): JsonObject? =
+        json.parseToJsonElement(body).jsonObject["promos"]?.jsonObject
+
+    /** 有构建且内置 JRE 能运行的 MC 版本，从新到旧（1.16 及更早需要 Java 8，不列出） */
+    internal fun parseForgeVersions(promotions: String): List<String> =
+        forgePromotions(promotions)?.keys.orEmpty()
+            .map { it.substringBeforeLast('-') }
+            .distinct()
+            .filter { Regex("""\d+(\.\d+)+""").matches(it) && VersionUtil.recommendJre(it) != null }
+            .sortedWith { a, b -> VersionUtil.compare(b, a) }
+
+    /** 优先推荐版；没有推荐版时用最新版 */
+    internal fun parseForgeBuild(promotions: String, mcVersion: String): LoaderBuild? {
+        val promos = forgePromotions(promotions) ?: return null
+        val build = promos["$mcVersion-recommended"] ?: promos["$mcVersion-latest"] ?: return null
+        return LoaderBuild(
+            "https://maven.minecraftforge.net", "net.minecraftforge:forge",
+            "$mcVersion-${build.jsonPrimitive.content}",
+        )
+    }
+
+    private fun neoForgeBuilds(): Map<String, LoaderBuild> = parseNeoForge(
+        Http.get("$NEOFORGE_RELEASES/net/neoforged/neoforge/maven-metadata.xml"),
+        Http.get("$NEOFORGE_RELEASES/net/neoforged/forge/maven-metadata.xml"),
+    )
+
+    private val mavenVersionRe = Regex("<version>([^<]+)</version>")
+    private val neoForgeRe = Regex("""(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(-beta)?""")
+
+    /**
+     * MC 版本 -> 构建：优先正式版，其次 beta（alpha / 快照不列出）。
+     *  - 20.4.253 = MC 1.20.4，21.0.167 = MC 1.21；26 起为 26.1.2.130 = MC 26.1.2、26.2.0.95 = MC 26.2
+     *  - 1.20.1 是分家前的版本，沿用 Forge 的坐标与版本号
+     */
+    internal fun parseNeoForge(metadata: String, legacyMetadata: String): Map<String, LoaderBuild> {
+        val out = HashMap<String, LoaderBuild>()
+        mavenVersionRe.findAll(metadata)
+            .mapNotNull { neoForgeRe.matchEntire(it.groupValues[1]) }
+            .groupBy { m ->
+                val (a, b, c) = m.destructured
+                val parts = if (a.toInt() >= 26) listOf(a, b, c) else listOf("1", a, b)
+                (if (parts[2] == "0") parts.dropLast(1) else parts).joinToString(".")
+            }
+            .forEach { (mc, builds) ->
+                val best = builds.maxWith(
+                    compareBy<MatchResult> { it.groupValues[5].isEmpty() }
+                        .thenComparator { x, y -> VersionUtil.compare(x.value, y.value) }
+                )
+                out[mc] = LoaderBuild(NEOFORGE_RELEASES, "net.neoforged:neoforge", best.value)
+            }
+        mavenVersionRe.findAll(legacyMetadata).map { it.groupValues[1] }
+            .filter { it.startsWith("$NEOFORGE_LEGACY_MC-") }
+            .maxWithOrNull { x, y -> VersionUtil.compare(x.substringAfter('-'), y.substringAfter('-')) }
+            ?.let { out[NEOFORGE_LEGACY_MC] = LoaderBuild(NEOFORGE_RELEASES, "net.neoforged:forge", it) }
+        return out
     }
 
     // ---------------- Purpur ----------------

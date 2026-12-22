@@ -21,7 +21,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Forge 服务端的安装：下载官方安装器，用内置 JRE 执行 `--installServer`，
+ * Forge / NeoForge 服务端的安装：下载官方安装器，用内置 JRE 执行 `--installServer`，
  * 成功后把它生成的 unix_args.txt 复制为实例根目录的 [ServerType.FORGE_ARGS_FILE]。
  */
 object ForgeInstaller {
@@ -44,32 +44,35 @@ object ForgeInstaller {
             if (!controller.clearOrphan()) throw RuntimeException(t("本实例残留的进程无法结束，请重启手机后再试"))
             val dir = Paths.instanceDir(ctx, instance.id)
             onProgress(0f, t("解析下载地址…"))
-            val build = ServerProvider.forgeBuild(instance.config.mcVersion)
+            val build = ServerProvider.loaderBuild(instance.config.type, instance.config.mcVersion)
             val installer = File(dir, INSTALLER)
-            ServerInstaller.fetch(ServerProvider.forgeInstaller(build), installer, isCancelled) { p, s ->
+            ServerInstaller.fetch(ServerProvider.installerDownload(build), installer, isCancelled) { p, s ->
                 onProgress(p * 0.1f, s)
             }
             run(Paths.jreHome(ctx, major), instance.config, dir, installer, build, isCancelled, onProgress)
         }
     }
 
-    /** 执行安装器并检查结果。[build] 形如 1.20.1-47.4.0。 */
+    /** 执行安装器并检查结果 */
     internal suspend fun run(
         jreHome: File,
         cfg: InstanceConfig,
         dir: File,
         installer: File,
-        build: String,
+        build: ServerProvider.LoaderBuild,
         isCancelled: () -> Boolean,
         onProgress: (Float, String) -> Unit,
     ): File {
-        val generated = File(dir, "libraries/net/minecraftforge/forge/$build/unix_args.txt")
+        val name = "${cfg.type.display} ${build.version}"
+        val generated = File(dir, build.argsPath)
+        val shim = File(dir, build.shimName)
         val target = File(dir, ServerType.FORGE_ARGS_FILE)
         // 安装器在证书校验失败时会以返回码 0 退出、什么都不装；先删掉旧文件，才能用“文件存在”判断成功
         generated.delete()
+        shim.delete()
         target.delete()
 
-        onProgress(0.1f, t("正在安装 Forge %s…", build))
+        onProgress(0.1f, t("正在安装 %s…", name))
         var lastLine = ""
         var lastShown = 0L
         val code = exec(LaunchArgs.forgeInstaller(jreHome, cfg, dir, installer), jreHome, dir, isCancelled) { line ->
@@ -79,16 +82,18 @@ object ForgeInstaller {
             val now = System.currentTimeMillis()
             if (now - lastShown >= 500) {
                 lastShown = now
-                onProgress(0.1f, t("安装 Forge：%s", lastLine))
+                onProgress(0.1f, t("安装中：%s", lastLine))
             }
         }
-        if (code != 0 || !generated.isFile) {
+        if (code != 0 || !(generated.isFile || shim.isFile)) {
             throw RuntimeException(
-                t("Forge 安装器失败（%s）：%s。详情见 %s", CrashDiagnostics.explain(code), lastLine, "$INSTALLER.log")
+                t("%s 安装失败（%s）：%s。详情见 %s", name, CrashDiagnostics.explain(code), lastLine, "$INSTALLER.log")
             )
         }
         val copy = File(dir, "${target.name}.part")
-        generated.copyTo(copy, overwrite = true)
+        // Forge 1.20.3 的安装器不生成参数文件，只有启动 jar
+        if (generated.isFile) generated.copyTo(copy, overwrite = true)
+        else copy.writeText("-jar ${shim.name}\n")
         copy.replaceTo(target)
         installer.delete()
         onProgress(1f, t("完成"))
@@ -111,7 +116,7 @@ object ForgeInstaller {
             }
             while (!p.waitFor(300, TimeUnit.MILLISECONDS)) {
                 ensureActive()
-                if (isCancelled()) throw CancellationException(t("已取消安装 Forge"))
+                if (isCancelled()) throw CancellationException(t("已取消安装"))
             }
             reader.join()
             p.exitValue()

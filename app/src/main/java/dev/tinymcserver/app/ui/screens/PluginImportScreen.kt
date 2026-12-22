@@ -91,9 +91,10 @@ fun PluginImportScreen(vm: AppViewModel, nav: NavController, id: String) {
         ServerType.GALE -> "paper"
         ServerType.FABRIC -> "fabric"
         ServerType.FORGE -> "forge"
+        ServerType.NEOFORGE -> "neoforge"
         ServerType.VANILLA -> ""
     }
-    // Fabric / Forge 的加载对象是模组（mods/），其余是插件（plugins/）
+    // Fabric / Forge / NeoForge 的加载对象是模组（mods/），其余是插件（plugins/）
     val isMod = inst.config.type.isModLoader
     val dirName = inst.config.type.contentDirName
     var query by remember { mutableStateOf("") }

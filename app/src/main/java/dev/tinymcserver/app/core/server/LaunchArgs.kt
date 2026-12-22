@@ -19,7 +19,7 @@ object LaunchArgs {
 
     fun build(jreHome: File, cfg: InstanceConfig, instanceDir: File, jar: File): List<String> {
         val args = jvmArgs(jreHome, cfg, instanceDir).toMutableList()
-        if (cfg.type == ServerType.FORGE) {
+        if (cfg.type.usesInstaller) {
             // 控制台走普通 stdin / stdout：不让 jline 去探测 Android 上不存在的终端
             args += "-Dterminal.jline=false"
             args += "-Dterminal.ansi=false"
@@ -33,7 +33,7 @@ object LaunchArgs {
         return args
     }
 
-    /** Forge 安装器：与服务端用同一套 JVM 参数（GC / JIT 预设），否则安装时可能遇到服务端已规避的崩溃 */
+    /** Forge / NeoForge 安装器：与服务端用同一套 JVM 参数（GC / JIT 预设），否则安装时可能遇到服务端已规避的崩溃 */
     fun forgeInstaller(jreHome: File, cfg: InstanceConfig, instanceDir: File, installer: File): List<String> =
         jvmArgs(jreHome, cfg.copy(xmsMb = 256, xmxMb = 2048), instanceDir) +
             listOf("-jar", installer.absolutePath, "--installServer", instanceDir.absolutePath)
