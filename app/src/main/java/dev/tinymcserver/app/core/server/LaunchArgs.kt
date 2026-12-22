@@ -7,7 +7,7 @@ import dev.tinymcserver.app.core.util.Timezones
 import java.io.File
 
 /**
- * 组装 `java -jar server.jar nogui` 的完整命令。
+ * 组装 `java -jar server.jar nogui`（Forge 为 `java @forge-args.txt nogui`）的完整命令。
  *
  * 手机端（Android/bionic）与桌面 Linux 差异较大，这里刻意保持参数克制：
  *  - 不用 `-server`（aarch64 只有 Server VM，写了也是空操作）
@@ -18,8 +18,60 @@ import java.io.File
 object LaunchArgs {
 
     fun build(jreHome: File, cfg: InstanceConfig, instanceDir: File, jar: File): List<String> {
+        val args = jvmArgs(jreHome, cfg, instanceDir).toMutableList()
+        if (cfg.type == ServerType.FORGE) {
+            // 控制台走普通 stdin / stdout：不让 jline 去探测 Android 上不存在的终端
+            args += "-Dterminal.jline=false"
+            args += "-Dterminal.ansi=false"
+            // @文件 由 java 启动器自己展开；其中的 libraries/… 是相对路径，工作目录必须是实例目录
+            args += "@${jar.absolutePath}"
+        } else {
+            args += "-jar"
+            args += jar.absolutePath
+        }
+        args += "nogui"
+        return args
+    }
+
+    /** Forge 安装器：与服务端用同一套 JVM 参数（GC / JIT 预设），否则安装时可能遇到服务端已规避的崩溃 */
+    fun forgeInstaller(jreHome: File, cfg: InstanceConfig, instanceDir: File, installer: File): List<String> =
+        jvmArgs(jreHome, cfg.copy(xmsMb = 256, xmxMb = minOf(cfg.xmxMb, 2048)), instanceDir) +
+            listOf("-jar", installer.absolutePath, "--installServer", instanceDir.absolutePath)
+
+    /** 本实例的 java 进程命令行里一定会出现的片段，用来在 /proc 里定位它（安装器与服务端都带） */
+    fun processMarker(instanceDir: File): String = "-Djava.io.tmpdir=${File(instanceDir, "tmp").absolutePath}"
+
+    /** 在实例目录里运行 [args]，并设好内置 JRE 需要的环境变量 */
+    fun process(args: List<String>, jreHome: File, instanceDir: File): ProcessBuilder {
+        val pb = ProcessBuilder(args)
+            .directory(instanceDir)
+            .redirectErrorStream(true)
+        runCatching {
+            val env = pb.environment()
+            val home = jreHome.absolutePath
+            env["JAVA_HOME"] = home
+            env["PATH"] = "$home/bin:" + (env["PATH"] ?: "/system/bin")
+            // 覆盖各版本 JDK 的库布局：JDK 8 的 libjli.so 位于 lib/aarch64/jli，
+            // JDK 9~13 位于 lib/jli，JDK 14+ 位于 lib 与 lib/<arch>/server。
+            // 缺了 lib/<arch>/jli 会导致 JDK 8 直接报 "library libjli.so not found"。
+            env["LD_LIBRARY_PATH"] =
+                "$home/lib:$home/lib/jli:$home/lib/server:$home/lib/aarch64:" +
+                    "$home/lib/aarch64/jli:$home/lib/aarch64/server:" +
+                    (env["LD_LIBRARY_PATH"] ?: "")
+            // 对齐 FCL 的做法：HOME / TMPDIR 指向可写目录。
+            // Android 上默认 HOME=/data、TMPDIR 走 /tmp 都不一定可写，
+            // 而 JVM 与其原生依赖（含 JIT 相关的内存/临时文件逻辑）会用到它们。
+            env["HOME"] = instanceDir.absolutePath
+            env["TMPDIR"] = File(instanceDir, "tmp").absolutePath
+            // 与 -Duser.timezone 双保险：让插件/原生库也拿到正确的本地时区
+            env["TZ"] = Timezones.tzEnvValue()
+        }
+        return pb
+    }
+
+    private fun jvmArgs(jreHome: File, cfg: InstanceConfig, instanceDir: File): List<String> {
         val java = File(jreHome, "bin/java").absolutePath
-        val tmp = File(instanceDir, "tmp").apply { runCatching { mkdirs() } }
+        runCatching { File(instanceDir, "tmp").mkdirs() }
         val args = mutableListOf<String>()
 
         args += java
@@ -33,7 +85,7 @@ object LaunchArgs {
         // Android 没有 /etc/localtime，JVM 取不到系统时区会退化为 UTC，日志时间戳全差几个小时。
         // 这里按设备当前时区显式指定（JRE 自带 tzdb，夏令时也正确）。
         args += "-Duser.timezone=${Timezones.deviceId()}"
-        args += "-Djava.io.tmpdir=${tmp.absolutePath}"
+        args += processMarker(instanceDir)
         // FCL 同款：把 user.home 指到可写目录（Android 上默认是 /data，不可写）
         args += "-Duser.home=${instanceDir.absolutePath}"
         // 关闭共享内存的性能计数器文件（/tmp/hsperfdata_*），Android 上既不可写也没意义
@@ -94,9 +146,6 @@ object LaunchArgs {
             args += cfg.extraJvmArgs.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
         }
 
-        args += "-jar"
-        args += jar.absolutePath
-        args += "nogui"
         return args
     }
 

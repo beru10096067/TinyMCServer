@@ -207,6 +207,15 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
+                if (type == ServerType.FORGE) {
+                    Text(
+                        t("Forge 会在创建时下载并运行官方安装器，需要几分钟，请保持网络畅通；请使用 JRE 17。模组请放进实例的 mods 目录。"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (effectiveJre == 17 || mcVersion.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
                 if (!loadingVersions && versions.isEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

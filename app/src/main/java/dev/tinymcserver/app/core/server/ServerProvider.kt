@@ -47,6 +47,7 @@ object ServerProvider {
             ServerType.PURPUR -> purpurVersions()
             ServerType.GALE -> galeVersions()
             ServerType.FABRIC -> fabricVersions()
+            ServerType.FORGE -> FORGE_MC_VERSIONS
         }
         val stable = raw.filter { VersionUtil.isStable(it) }
         if (stable.isEmpty()) {
@@ -78,6 +79,7 @@ object ServerProvider {
         ServerType.PURPUR -> purpurDownload(version)
         ServerType.GALE -> galeDownload(version)
         ServerType.FABRIC -> fabricDownload(version)
+        ServerType.FORGE -> forgeInstaller(forgeBuild(version))
     }
 
     fun serverJarUrl(type: ServerType, version: String): String = when (type) {
@@ -87,6 +89,7 @@ object ServerProvider {
         ServerType.PURPUR -> "$PURPUR_API/purpur/$version/latest/download"
         ServerType.GALE -> galeJar(version)
         ServerType.FABRIC -> fabricDownload(version).url
+        ServerType.FORGE -> forgeInstaller(forgeBuild(version)).url
     }
 
     // ---------------- Vanilla ----------------
@@ -304,6 +307,31 @@ object ServerProvider {
         return ServerDownload(
             url = "$FABRIC_META/versions/loader/$version/$loader/$installer/server/jar",
         )
+    }
+
+    // ---------------- Forge ----------------
+
+    private const val FORGE_MAVEN = "https://maven.minecraftforge.net/net/minecraftforge/forge"
+    private const val FORGE_PROMOTIONS =
+        "https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json"
+
+    /** 目前只支持这个版本：其他版本的安装器与启动方式没有验证过 */
+    private val FORGE_MC_VERSIONS = listOf("1.20.1")
+
+    /** 推荐版的完整版本号（如 1.20.1-47.4.0）；没有推荐版时用最新版 */
+    fun forgeBuild(mcVersion: String): String =
+        parseForgeBuild(Http.get(FORGE_PROMOTIONS), mcVersion)
+            ?: throw RuntimeException(t("Forge 没有 %s 的构建", mcVersion))
+
+    internal fun parseForgeBuild(promotions: String, mcVersion: String): String? {
+        val promos = json.parseToJsonElement(promotions).jsonObject["promos"]?.jsonObject ?: return null
+        val build = promos["$mcVersion-recommended"] ?: promos["$mcVersion-latest"] ?: return null
+        return "$mcVersion-${build.jsonPrimitive.content}"
+    }
+
+    fun forgeInstaller(build: String): ServerDownload {
+        val url = "$FORGE_MAVEN/$build/forge-$build-installer.jar"
+        return ServerDownload(url = url, algorithm = "SHA-1", checksum = Http.get("$url.sha1").trim())
     }
 
     // ---------------- Purpur ----------------

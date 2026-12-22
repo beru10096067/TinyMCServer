@@ -75,6 +75,7 @@ import androidx.navigation.NavController
 import dev.tinymcserver.app.core.model.GcPreset
 import dev.tinymcserver.app.core.model.InstanceState
 import dev.tinymcserver.app.core.model.JitPreset
+import dev.tinymcserver.app.core.model.ServerType
 import dev.tinymcserver.app.core.net.NetUtil
 import dev.tinymcserver.app.core.runtime.JreSelfTest
 import dev.tinymcserver.app.core.server.LaunchArgs
@@ -266,7 +267,7 @@ fun ConsoleScreen(vm: AppViewModel, nav: NavController, id: String) {
                         )
                         ReadyRow(
                             ok = jarReady,
-                            text = if (jarReady) t("服务端 %s 已就绪", inst.jarFile)
+                            text = if (jarReady) t("服务端 %s 已就绪", if (inst.config.type == ServerType.FORGE) "Forge" else inst.jarFile)
                             else t("服务端未下载（%s %s）", inst.config.type.display, inst.config.mcVersion),
                             action = t("下载服务端"),
                             onClick = { vm.installJar(inst) { tick++ } },

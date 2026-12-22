@@ -2,6 +2,7 @@ package dev.tinymcserver.app.core.server
 
 import android.content.Context
 import dev.tinymcserver.app.core.model.ServerInstance
+import dev.tinymcserver.app.core.model.ServerType
 import dev.tinymcserver.app.core.net.Http
 import dev.tinymcserver.app.core.storage.Paths
 import dev.tinymcserver.app.core.storage.Settings
@@ -21,14 +22,28 @@ object ServerInstaller {
         onProgress: (Float, String) -> Unit = { _, _ -> },
     ): File = withContext(Dispatchers.IO) {
         Settings.attach(ctx)
+        if (instance.config.type == ServerType.FORGE) {
+            return@withContext ForgeInstaller.install(ctx, instance, isCancelled, onProgress)
+        }
         val dir = Paths.instanceDir(ctx, instance.id)
         val jar = File(dir, instance.jarFile)
         onProgress(0f, t("解析下载地址…"))
         val info = ServerProvider.serverDownload(instance.config.type, instance.config.mcVersion)
-        val url = withMirror(info.url)
         onProgress(0.02f, t("下载 %s %s", instance.config.type.display, instance.config.mcVersion))
+        fetch(info, jar, isCancelled, onProgress)
+        onProgress(1f, t("完成"))
+        jar
+    }
+
+    /** 下载 [info] 到 [dest]，并与上游公布的摘要比对 */
+    internal fun fetch(
+        info: ServerProvider.ServerDownload,
+        dest: File,
+        isCancelled: () -> Boolean,
+        onProgress: (Float, String) -> Unit,
+    ) {
         Http.download(
-            url, jar, isCancelled, expectedSize = info.size,
+            withMirror(info.url), dest, isCancelled, expectedSize = info.size,
             verify = { file ->
                 // 与上游公布的摘要比对；不一致就不替换现有 jar
                 if (info.checksum.isNotBlank() && info.algorithm.isNotBlank()) {
@@ -45,9 +60,6 @@ object ServerInstaller {
             val totalTxt = if (total > 0) "${total / 1048576}MB" else "?"
             onProgress(p.coerceAtMost(0.95f), t("下载中 %sMB / %s", read / 1048576, totalTxt))
         }
-
-        onProgress(1f, t("完成"))
-        jar
     }
 
     /**

@@ -41,8 +41,8 @@ object PluginSearch {
      */
     suspend fun search(query: String, mcVersion: String, loader: String): List<Hit> =
         withContext(Dispatchers.IO) {
-            // Fabric 的服务端加载的是模组（mod），其余 Bukkit 系加载插件（plugin）
-            val projectType = if (loader == "fabric") "mod" else "plugin"
+            // Fabric / Forge 的服务端加载的是模组（mod），其余 Bukkit 系加载插件（plugin）
+            val projectType = if (loader == "fabric" || loader == "forge") "mod" else "plugin"
             val facets = buildString {
                 append("[")
                 append("[\"project_type:$projectType\"]")

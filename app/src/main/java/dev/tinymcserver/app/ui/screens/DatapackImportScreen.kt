@@ -227,7 +227,7 @@ fun DatapackImportScreen(vm: AppViewModel, nav: NavController, id: String) {
                     SectionTitle(t("在线搜索安装"))
                     FieldCard {
                         Text(
-                            t("来源 Modrinth · 目标 %s %s · 数据包与 Vanilla / Paper / Purpur / Folia / Gale / Fabric 都通用", inst.config.type.display, inst.config.mcVersion),
+                            t("来源 Modrinth · 目标 %s %s · 数据包与 Vanilla / Paper / Purpur / Folia / Gale / Fabric / Forge 都通用", inst.config.type.display, inst.config.mcVersion),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -14,7 +14,6 @@ import dev.tinymcserver.app.core.storage.Paths
 import dev.tinymcserver.app.core.trigger.TriggerEngine
 import dev.tinymcserver.app.core.storage.ServerProperties
 import dev.tinymcserver.app.core.util.ProcessUtil
-import dev.tinymcserver.app.core.util.Timezones
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,11 +103,11 @@ class RuntimeController(
     private val commandDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val lineListeners = CopyOnWriteArrayList<(String) -> Unit>()
 
-    /** 前台服务是否需要继续保活：运行、启停过程中，或正在等待自动重启 */
+    /** 前台服务是否需要继续保活：运行、启停过程中，等待自动重启，或正在安装 / 备份 / 恢复 */
     val needsKeepAlive: Boolean
         get() = when (_state.value.state) {
             InstanceState.STARTING, InstanceState.RUNNING, InstanceState.STOPPING -> true
-            else -> synchronized(lifecycle) { restartJob?.isActive == true }
+            else -> synchronized(lifecycle) { maintenance || restartJob?.isActive == true }
         }
 
     /** 是否正处于「Android 环境固有告警」的折叠状态（glibc 版 JNA / oshi 降级） */
@@ -117,6 +116,8 @@ class RuntimeController(
 
     val dir: File get() = Paths.instanceDir(appCtx, instance.id)
     val jar: File get() = File(dir, instance.jarFile)
+    /** 不能按 jar 路径找进程：Forge 的命令行里没有 jar，@文件 也可能已被 java 展开 */
+    private val processMarker: String get() = LaunchArgs.processMarker(dir)
     val propertiesFile: File get() = File(dir, "server.properties")
 
     // ---------------- 公共操作 ----------------
@@ -125,7 +126,7 @@ class RuntimeController(
         synchronized(lifecycle) {
             if (!isIdle()) return
             if (maintenance) {
-                appendLocal(t("正在备份或恢复，完成后再启动"))
+                appendLocal(t("正在安装、备份或恢复，完成后再启动"))
                 return
             }
             if (!restart) {
@@ -145,7 +146,7 @@ class RuntimeController(
     suspend fun <T> withMaintenance(block: suspend () -> T): T {
         synchronized(lifecycle) {
             if (!isIdle()) throw IllegalStateException(t("请先停止服务端"))
-            if (maintenance) throw IllegalStateException(t("已有备份或恢复正在进行"))
+            if (maintenance) throw IllegalStateException(t("已有安装、备份或恢复正在进行"))
             maintenance = true
             restartJob?.cancel()
         }
@@ -166,7 +167,7 @@ class RuntimeController(
             if (cur == null || _state.value.state != InstanceState.RUNNING) {
                 throw IllegalStateException(t("服务端正在启动或停止，请稍后再试"))
             }
-            if (maintenance) throw IllegalStateException(t("已有备份或恢复正在进行"))
+            if (maintenance) throw IllegalStateException(t("已有安装、备份或恢复正在进行"))
             maintenance = true
             cur
         }
@@ -292,7 +293,7 @@ class RuntimeController(
      */
     private fun signal(r: Run, sig: Int) {
         if (r.exited.isCompleted) return
-        val pid = ProcessUtil.findPid(jar.absolutePath)
+        val pid = ProcessUtil.findPid(processMarker)
         val sent = pid > 0 && runCatching { Os.kill(pid.toInt(), sig) }.isSuccess
         if (!sent) r.process.destroy()
     }
@@ -378,29 +379,7 @@ class RuntimeController(
 
             val args = LaunchArgs.build(jreHome, instance.config, dir, jar)
             appendLine(t("[Tiny] 启动参数: ") + args.drop(1).joinToString(" "))
-            val pb = ProcessBuilder(args)
-                .directory(dir)
-                .redirectErrorStream(true)
-            runCatching {
-                val env = pb.environment()
-                val home = jreHome.absolutePath
-                env["JAVA_HOME"] = home
-                env["PATH"] = "$home/bin:" + (env["PATH"] ?: "/system/bin")
-                // 覆盖各版本 JDK 的库布局：JDK 8 的 libjli.so 位于 lib/aarch64/jli，
-                // JDK 9~13 位于 lib/jli，JDK 14+ 位于 lib 与 lib/<arch>/server。
-                // 缺了 lib/<arch>/jli 会导致 JDK 8 直接报 "library libjli.so not found"。
-                env["LD_LIBRARY_PATH"] =
-                    "$home/lib:$home/lib/jli:$home/lib/server:$home/lib/aarch64:" +
-                        "$home/lib/aarch64/jli:$home/lib/aarch64/server:" +
-                        (env["LD_LIBRARY_PATH"] ?: "")
-                // 对齐 FCL 的做法：HOME / TMPDIR 指向可写目录。
-                // Android 上默认 HOME=/data、TMPDIR 走 /tmp 都不一定可写，
-                // 而 JVM 与其原生依赖（含 JIT 相关的内存/临时文件逻辑）会用到它们。
-                env["HOME"] = dir.absolutePath
-                env["TMPDIR"] = File(dir, "tmp").absolutePath
-                // 与 -Duser.timezone 双保险：让插件/原生库也拿到正确的本地时区
-                env["TZ"] = Timezones.tzEnvValue()
-            }
+            val pb = LaunchArgs.process(args, jreHome, dir)
             val r = synchronized(lifecycle) {
                 if (userStop) {
                     _state.update { it.copy(state = InstanceState.STOPPED) }
@@ -422,17 +401,17 @@ class RuntimeController(
     }
 
     /** 上次 App 被系统杀掉时，java 子进程可能还活着；同一个世界绝不能同时跑两个服务端 */
-    private suspend fun clearOrphan(): Boolean {
-        val pid = ProcessUtil.findPid(jar.absolutePath)
+    suspend fun clearOrphan(): Boolean {
+        val pid = ProcessUtil.findPid(processMarker)
         if (pid <= 0) return true
         appendLocal(t("发现上次残留的服务端进程，正在等待它保存并退出…"))
         for ((sig, seconds) in listOf(OsConstants.SIGTERM to 60, OsConstants.SIGKILL to 5)) {
-            val p = ProcessUtil.findPid(jar.absolutePath)
+            val p = ProcessUtil.findPid(processMarker)
             if (p <= 0) return true
             runCatching { Os.kill(p.toInt(), sig) }
             repeat(seconds) {
                 delay(1_000)
-                if (ProcessUtil.findPid(jar.absolutePath) <= 0) return true
+                if (ProcessUtil.findPid(processMarker) <= 0) return true
             }
         }
         return false
@@ -457,14 +436,14 @@ class RuntimeController(
                     notice = { text -> appendLocal(text) },
                 )
             )
-            val pid = ProcessUtil.findPid(jar.absolutePath)
+            val pid = ProcessUtil.findPid(processMarker)
             appendLine(t("[Tiny] 进程已启动") + if (pid > 0) " (pid=$pid)" else "")
             _state.update { it.copy(pid = pid) }
 
             // 关联启动：拉起绑定本实例的 frp 隧道（失败不影响服务器）
             runCatching { FrpAutoStarter.onServerStarted(instance.id) }
 
-            startMemorySampler(jar.absolutePath)
+            startMemorySampler()
 
             val reader = r.process.inputStream.bufferedReader(Charsets.UTF_8)
             while (true) {
@@ -646,11 +625,11 @@ class RuntimeController(
         }
     }
 
-    private fun startMemorySampler(jarPath: String) {
+    private fun startMemorySampler() {
         memJob?.cancel()
         memJob = scope.launch {
             while (true) {
-                val pid = ProcessUtil.findPid(jarPath)
+                val pid = ProcessUtil.findPid(processMarker)
                 if (pid > 0) {
                     val used = ProcessUtil.readVmRss(pid)
                     _state.update {

@@ -5,8 +5,8 @@ import java.io.File
 /** 进程查找与内存读取（Android 无 Process.pid()，通过 /proc 定位） */
 object ProcessUtil {
 
-    /** 在 /proc 中找到 cmdline 含指定 jar 路径的进程 */
-    fun findPid(jarPath: String): Long {
+    /** 在 /proc 中找到 cmdline 含指定片段的进程 */
+    fun findPid(marker: String): Long {
         val procs = File("/proc")
         val children = procs.listFiles() ?: return -1L
         for (d in children) {
@@ -14,7 +14,7 @@ object ProcessUtil {
             val cmd = File(d, "cmdline")
             if (!cmd.exists()) continue
             val s = runCatching { cmd.readBytes().toString(Charsets.UTF_8) }.getOrNull() ?: continue
-            if (s.contains(jarPath)) return d.name.toLongOrNull() ?: -1L
+            if (s.contains(marker)) return d.name.toLongOrNull() ?: -1L
         }
         return -1L
     }

@@ -7,9 +7,12 @@ import dev.tinymcserver.app.core.backup.BackupManager
 import dev.tinymcserver.app.core.model.InstanceConfig
 import dev.tinymcserver.app.core.model.InstanceState
 import dev.tinymcserver.app.core.model.ServerInstance
+import dev.tinymcserver.app.core.model.ServerType
 import dev.tinymcserver.app.core.storage.EulaManager
 import dev.tinymcserver.app.core.storage.InstanceStore
 import dev.tinymcserver.app.core.storage.Paths
+import dev.tinymcserver.app.core.util.ProcessUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -54,16 +57,37 @@ class RuntimeControllerTest {
             java.parentFile!!.mkdirs()
             Files.createSymbolicLink(java.toPath(), File(System.getProperty("java.home"), "bin/java").toPath())
         }
-        JarOutputStream(File(dir, "server.jar").outputStream()).use { jar ->
-            jar.putNextEntry(JarEntry("META-INF/MANIFEST.MF"))
-            jar.write("Manifest-Version: 1.0\nMain-Class: FakeServer\n".toByteArray())
-            jar.closeEntry()
-            jar.putNextEntry(JarEntry("FakeServer.class"))
-            javaClass.classLoader!!.getResourceAsStream("FakeServer.class")!!.use { it.copyTo(jar) }
-            jar.closeEntry()
-        }
+        writeJar(File(dir, "server.jar"), "FakeServer")
         EulaManager.accept(dir)
         c = ServerManager.controller(ctx, inst)
+    }
+
+    /** 以 [classes] 的第一个为主类打包 */
+    private fun writeJar(file: File, vararg classes: String) =
+        JarOutputStream(file.outputStream()).use { jar ->
+            jar.putNextEntry(JarEntry("META-INF/MANIFEST.MF"))
+            jar.write("Manifest-Version: 1.0\nMain-Class: ${classes[0]}\n".toByteArray())
+            jar.closeEntry()
+            for (name in classes) {
+                jar.putNextEntry(JarEntry("$name.class"))
+                javaClass.classLoader!!.getResourceAsStream("$name.class")!!.use { it.copyTo(jar) }
+                jar.closeEntry()
+            }
+        }
+
+    private fun installForge(mode: String, isCancelled: () -> Boolean = { false }): File {
+        inst = inst.copy(
+            config = inst.config.copy(typeKey = ServerType.FORGE.key),
+            jarFile = ServerType.FORGE.jarFileName,
+        )
+        c.instance = inst
+        File(dir, "server.jar").delete()
+        File(dir, "mode").writeText(mode)
+        val installer = File(dir, "forge-installer.jar")
+        writeJar(installer, "FakeForgeInstaller", "FakeServer")
+        return runBlocking {
+            ForgeInstaller.run(Paths.jreHome(ctx, 17), inst.config, dir, installer, "1.20.1-47.4.0", isCancelled) { _, _ -> }
+        }
     }
 
     @After fun tearDown() { c.requestStop(); runBlocking { c.awaitExit(15_000) } }
@@ -140,5 +164,47 @@ class RuntimeControllerTest {
         val saved = InstanceStore.load(ctx).first { it.id == inst.id }.config
         assertEquals(25999, saved.port)
         assertTrue(saved.whitelist)
+    }
+
+    @Test fun `forge installs, starts from the args file and stops`() {
+        val target = installForge("ok")
+        assertEquals(c.jar, target)
+        startReady()
+        val pid = ProcessUtil.findPid(LaunchArgs.processMarker(dir))
+        assertTrue(pid > 0)
+        c.requestStop()
+        awaitState(InstanceState.STOPPED)
+    }
+
+    @Test fun `forge installer that exits 0 without installing is a failure`() {
+        installForge("ok")
+        assertThrows(RuntimeException::class.java) { installForge("silent") }
+        assertFalse(c.jar.exists())
+    }
+
+    @Test fun `failed forge installer leaves nothing startable`() {
+        val e = assertThrows(RuntimeException::class.java) { installForge("fail") }
+        assertTrue(e.message!!, e.message!!.contains("error during installation"))
+        assertFalse(c.jar.exists())
+    }
+
+    @Test fun `cancelling kills the forge installer`() {
+        val start = System.currentTimeMillis()
+        assertThrows(CancellationException::class.java) {
+            installForge("hang") { System.currentTimeMillis() - start > 2_000 }
+        }
+        assertEquals(-1L, ProcessUtil.findPid(LaunchArgs.processMarker(dir)))
+        assertFalse(c.jar.exists())
+    }
+
+    @Test fun `no start while an installation is running`() {
+        runBlocking {
+            c.withMaintenance {
+                assertTrue(c.needsKeepAlive)
+                c.start()
+                assertEquals(InstanceState.STOPPED, c.state.value.state)
+            }
+        }
+        assertFalse(c.needsKeepAlive)
     }
 }

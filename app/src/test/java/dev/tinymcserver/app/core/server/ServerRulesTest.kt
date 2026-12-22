@@ -59,6 +59,29 @@ class ServerRulesTest {
 
     @Test fun `mods folder only for mod loaders`() {
         assertEquals("mods", ServerType.FABRIC.contentDirName)
+        assertEquals("mods", ServerType.FORGE.contentDirName)
         assertEquals("plugins", ServerType.PAPER.contentDirName)
+    }
+
+    @Test fun `forge build prefers recommended over latest`() {
+        val promos = """{"promos":{"1.20.1-latest":"47.4.9","1.20.1-recommended":"47.4.0","1.21-latest":"51.0.33"}}"""
+        assertEquals("1.20.1-47.4.0", ServerProvider.parseForgeBuild(promos, "1.20.1"))
+        assertEquals("1.21-51.0.33", ServerProvider.parseForgeBuild(promos, "1.21"))
+        assertNull(ServerProvider.parseForgeBuild(promos, "1.18"))
+    }
+
+    @Test fun `only forge starts from an args file`() {
+        val jar = File(tmp.root, "x")
+        val forge = LaunchArgs.build(File("/jre"), InstanceConfig("a", "forge", "1.20.1"), tmp.root, jar)
+        assertEquals(listOf("@${jar.absolutePath}", "nogui"), forge.takeLast(2))
+        assertTrue("-jar" !in forge)
+        val paper = LaunchArgs.build(File("/jre"), InstanceConfig("a", "paper", "1.20.1"), tmp.root, jar)
+        assertEquals(listOf("-jar", jar.absolutePath, "nogui"), paper.takeLast(3))
+    }
+
+    @Test fun `forge log lines are understood`() {
+        assertEquals("Steve", LogParser.join("[12:00:00] [Server thread/INFO] [minecraft/MinecraftServer]: Steve joined the game"))
+        assertEquals(true, LogParser.saveResult("[12:00:00] [Server thread/INFO] [minecraft/MinecraftServer]: Saved the game"))
+        assertTrue(LogParser.isReady("[12:00:00] [Server thread/INFO] [minecraft/DedicatedServer]: Done (9.1s)! For help, type \"help\""))
     }
 }
