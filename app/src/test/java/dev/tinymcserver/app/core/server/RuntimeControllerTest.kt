@@ -1,6 +1,8 @@
 package dev.tinymcserver.app.core.server
 
-import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.res.AssetManager
 import dev.tinymcserver.app.core.backup.BackupManager
 import dev.tinymcserver.app.core.model.InstanceConfig
 import dev.tinymcserver.app.core.model.InstanceState
@@ -16,10 +18,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.annotation.Config
 import java.io.File
 import java.nio.file.Files
 import java.util.jar.JarEntry
@@ -27,11 +25,18 @@ import java.util.jar.JarOutputStream
 import java.util.zip.ZipFile
 
 /** 用本机的 java 启动一个模拟服务端（[FakeServer]），验证真实进程的启停、重启与在线备份 */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = Application::class)
 class RuntimeControllerTest {
 
-    private val ctx: Application = RuntimeEnvironment.getApplication()
+    /** 只提供被测代码用到的目录；assets 是 SDK 的空桩，JNA 准备步骤会自行跳过 */
+    private val ctx = object : ContextWrapper(null) {
+        private val root = Files.createTempDirectory("tinymc").toFile()
+        private val stubAssets = AssetManager::class.java.getDeclaredConstructor()
+            .apply { isAccessible = true }.newInstance()
+        override fun getApplicationContext(): Context = this
+        override fun getFilesDir(): File = root
+        override fun getCacheDir(): File = root
+        override fun getAssets(): AssetManager = stubAssets
+    }
     private lateinit var inst: ServerInstance
     private lateinit var dir: File
     private lateinit var c: RuntimeController

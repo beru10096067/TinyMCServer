@@ -1,6 +1,5 @@
 package dev.tinymcserver.app.core.net
 
-import com.sun.net.httpserver.HttpServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -8,29 +7,36 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.io.File
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.concurrent.thread
 import kotlin.coroutines.cancellation.CancellationException
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28], application = android.app.Application::class)
 class HttpDownloadTest {
 
     @get:Rule val tmp = TemporaryFolder()
-    private lateinit var server: HttpServer
-    private val url get() = "http://127.0.0.1:${server.address.port}/f"
+    private val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+    private val url get() = "http://127.0.0.1:${server.localPort}/f"
 
     @Before fun up() {
-        server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
-            createContext("/f") { ex -> ex.sendResponseHeaders(200, 3); ex.responseBody.use { it.write("new".toByteArray()) } }
-            start()
+        thread(isDaemon = true) {
+            while (true) {
+                val s = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching {
+                    s.use {
+                        val input = it.getInputStream().bufferedReader()
+                        while (!input.readLine().isNullOrEmpty()) Unit
+                        it.getOutputStream().write(
+                            "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nnew".toByteArray()
+                        )
+                    }
+                }
+            }
         }
     }
 
-    @After fun down() = server.stop(0)
+    @After fun down() = server.close()
 
     @Test fun `success replaces the file`() {
         val f = File(tmp.root, "server.jar").apply { writeText("old") }
