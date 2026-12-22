@@ -4,7 +4,7 @@
 
 A Minecraft Java Edition **server launcher** that runs on an Android phone.
 
-It bundles a trimmed OpenJDK runtime so the device can create and run Vanilla, Paper, Purpur, Folia, Gale and Fabric servers directly — no root, no Termux, and no client-side rendering.
+It bundles a trimmed OpenJDK runtime so the device can create and run Vanilla, Paper, Purpur, Folia, Gale, Fabric and Forge (1.20.1) servers directly — no root, no Termux, and no client-side rendering.
 
 **English** | [简体中文](README.md)
 
@@ -53,7 +53,7 @@ It bundles a trimmed OpenJDK runtime so the device can create and run Vanilla, P
 ## Getting started
 
 1. Open the app and tap **+** at the bottom right to create an instance.
-2. Enter a name, choose a server flavor (Vanilla / Paper / Purpur / Folia / Gale / Fabric) and a game version, set memory, and accept the EULA.
+2. Enter a name, choose a server flavor (Vanilla / Paper / Purpur / Folia / Gale / Fabric / Forge) and a game version, set memory, and accept the EULA.
 3. Tap **Create & download server**: the app extracts the runtime and downloads the server jar automatically (with progress), then opens the console.
 4. Tap **Start** in the console to run the server. If a download is interrupted, the "Readiness check" panel lets you retry the runtime or the server individually.
 
@@ -66,6 +66,7 @@ It bundles a trimmed OpenJDK runtime so the device can create and run Vanilla, P
 | Purpur | `api.purpurmc.org` v2 |
 | Gale | `galemc.org/api/v2/builds` |
 | Fabric | `meta.fabricmc.net` v2 |
+| Forge (1.20.1 only) | official installer from `maven.minecraftforge.net` |
 
 This app **does not bundle any server software**; all server jars are downloaded on demand from the sources above when an instance is created.
 

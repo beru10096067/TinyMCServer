@@ -20,6 +20,7 @@ public class FakeForgeInstaller {
         out.getParentFile().mkdirs();
         Files.write(out.toPath(), "-cp libraries/server.jar\n-DlibraryDirectory=libraries\nFakeServer\n--launchTarget forgeserver\n".getBytes());
         if (mode.equals("fail")) {
+            System.out.println("Failed to download version manifest");
             System.out.println("There was an error during installation");
             System.exit(1);
         }

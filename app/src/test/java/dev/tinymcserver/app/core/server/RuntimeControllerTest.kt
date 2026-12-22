@@ -184,7 +184,7 @@ class RuntimeControllerTest {
 
     @Test fun `failed forge installer leaves nothing startable`() {
         val e = assertThrows(RuntimeException::class.java) { installForge("fail") }
-        assertTrue(e.message!!, e.message!!.contains("error during installation"))
+        assertTrue(e.message!!, e.message!!.contains("Failed to download version manifest"))
         assertFalse(c.jar.exists())
     }
 

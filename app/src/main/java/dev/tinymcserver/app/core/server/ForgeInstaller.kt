@@ -73,7 +73,8 @@ object ForgeInstaller {
         var lastLine = ""
         var lastShown = 0L
         val code = exec(LaunchArgs.forgeInstaller(jreHome, cfg, dir, installer), jreHome, dir, isCancelled) { line ->
-            if (line.isBlank()) return@exec
+            // 最后一行总是笼统的 There was an error…，保留它前面那行真正的原因
+            if (line.isBlank() || line.startsWith("There was an error")) return@exec
             lastLine = line.trim().take(160)
             val now = System.currentTimeMillis()
             if (now - lastShown >= 500) {

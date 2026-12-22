@@ -14,7 +14,7 @@
 
 一个运行在 Android 手机上的 Minecraft Java 版**服务端启动器**。
 
-它内置精简后的 OpenJDK 运行时，可让设备直接创建并运行 Vanilla、Paper、Purpur、Folia、Gale、Fabric 服务端 —— 不需要 root，不依赖 Termux，也不涉及任何客户端渲染。
+它内置精简后的 OpenJDK 运行时，可让设备直接创建并运行 Vanilla、Paper、Purpur、Folia、Gale、Fabric、Forge（1.20.1）服务端 —— 不需要 root，不依赖 Termux，也不涉及任何客户端渲染。
 
 [English](README.en.md) | **简体中文**
 
@@ -63,7 +63,7 @@
 ## 快速开始
 
 1. 打开应用，点击右下角 **+** 新建实例。
-2. 填写名称，选择服务端类型（Vanilla / Paper / Purpur / Folia / Gale / Fabric）与游戏版本，设置内存，并同意 EULA。
+2. 填写名称，选择服务端类型（Vanilla / Paper / Purpur / Folia / Gale / Fabric / Forge）与游戏版本，设置内存，并同意 EULA。
 3. 点击 **创建并下载服务端**：应用会自动解压运行时并下载服务端 jar（带进度提示），完成后进入控制台。
 4. 在控制台点击 **启动** 即可运行。若下载中断，可在控制台的「就绪检查」中单独重试运行时或服务端。
 
@@ -76,6 +76,7 @@
 | Purpur | `api.purpurmc.org` v2 |
 | Gale | `galemc.org/api/v2/builds` |
 | Fabric | `meta.fabricmc.net` v2 |
+| Forge（仅 1.20.1） | `maven.minecraftforge.net` 官方安装器 |
 
 本应用**不内置任何服务端程序**，所有服务端 jar 均在创建实例时按需从上述来源下载。
 

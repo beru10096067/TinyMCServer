@@ -35,7 +35,7 @@ object LaunchArgs {
 
     /** Forge 安装器：与服务端用同一套 JVM 参数（GC / JIT 预设），否则安装时可能遇到服务端已规避的崩溃 */
     fun forgeInstaller(jreHome: File, cfg: InstanceConfig, instanceDir: File, installer: File): List<String> =
-        jvmArgs(jreHome, cfg.copy(xmsMb = 256, xmxMb = minOf(cfg.xmxMb, 2048)), instanceDir) +
+        jvmArgs(jreHome, cfg.copy(xmsMb = 256, xmxMb = 2048), instanceDir) +
             listOf("-jar", installer.absolutePath, "--installServer", instanceDir.absolutePath)
 
     /** 本实例的 java 进程命令行里一定会出现的片段，用来在 /proc 里定位它（安装器与服务端都带） */
