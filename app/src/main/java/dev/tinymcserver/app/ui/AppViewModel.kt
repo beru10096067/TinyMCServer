@@ -13,7 +13,6 @@ import dev.tinymcserver.app.core.plugin.PluginSearch
 import dev.tinymcserver.app.core.util.HashUtil
 import dev.tinymcserver.app.core.model.ServerType
 import dev.tinymcserver.app.core.runtime.JreManager
-import dev.tinymcserver.app.core.server.BundledMods
 import dev.tinymcserver.app.core.server.ServerInstaller
 import dev.tinymcserver.app.core.server.ServerManager
 import dev.tinymcserver.app.core.server.ServerProvider
@@ -254,23 +253,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 DownloadNotifier.finish(ctx, taskId)
                 toast(t("准备失败：%s", e.message))
                 onDone(false)
-            }
-        }
-    }
-
-    /** 编辑已有服务器时补装新勾选的轻量化模组 */
-    fun installBundledMods(inst: ServerInstance) {
-        viewModelScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    BundledMods.install(Paths.instanceDir(ctx, inst.id), inst.config, { false }) { p, s ->
-                        _progress.value = (p to s)
-                    }
-                }
-            } catch (e: Exception) {
-                toast(t("插件下载失败：%s", e.message))
-            } finally {
-                _progress.value = null
             }
         }
     }

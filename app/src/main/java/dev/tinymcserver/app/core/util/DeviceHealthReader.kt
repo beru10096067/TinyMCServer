@@ -20,11 +20,8 @@ object DeviceHealthReader {
         val i = runCatching {
             ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }.getOrNull() ?: return DeviceHealth()
-        val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
         return DeviceHealth(
             charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0,
-            batteryPercent = if (level < 0 || scale <= 0) 100 else level * 100 / scale,
             batteryTempC = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f,
             thermalHeadroom = readHeadroom(ctx),
         )

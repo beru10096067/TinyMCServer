@@ -7,6 +7,7 @@ import dev.tinymcserver.app.core.backup.BackupArchive
 import dev.tinymcserver.app.core.model.InstanceState
 import dev.tinymcserver.app.core.model.InstanceRuntime
 import dev.tinymcserver.app.core.model.ServerInstance
+import dev.tinymcserver.app.core.model.ServerType
 import dev.tinymcserver.app.core.runtime.JreManager
 import dev.tinymcserver.app.core.storage.EulaManager
 import dev.tinymcserver.app.core.storage.InstanceStore
@@ -175,7 +176,12 @@ class RuntimeController(
             cur
         }
         try {
-            pregen?.pauseNow()
+            pregen?.let { engine ->
+                engine.pauseNow()
+                // 先等它自己的存盘回复，否则会被误认为是备份的
+                withTimeoutOrNull(120_000) { while (engine.saving && pregen === engine) delay(100) }
+                    ?: throw IllegalStateException(t("服务端没有确认世界已保存，请停止后再备份"))
+            }
             write(r, "save-off")
             val saved = CompletableDeferred<Boolean>()
             val listener: (String) -> Unit = { line -> LogParser.saveResult(line)?.let { saved.complete(it) } }
@@ -381,7 +387,7 @@ class RuntimeController(
             appendLine(t("[Tiny] 使用 JRE %s 启动：%s %s", major, instance.config.type.display, instance.config.mcVersion))
             if (jnaDir != null) appendLine(t("[Tiny] 已为服务端启用 Android 版 JNA 原生库"))
 
-            val args = LaunchArgs.build(jreHome, instance.config, dir, jar)
+            val args = LaunchArgs.build(jreHome, instance.config, dir, jar, PhoneAgent.prepare(appCtx, major, dir))
             appendLine(t("[Tiny] 启动参数: ") + args.drop(1).joinToString(" "))
             val pb = LaunchArgs.process(args, jreHome, dir)
             val r = synchronized(lifecycle) {
@@ -557,7 +563,7 @@ class RuntimeController(
     private fun handleLine(r: Run, line: String) {
         lineListeners.forEach { l -> runCatching { l(line) } }
         runCatching { TriggerEngine.onLine(instance.id, line) }
-        pregen?.onLine(line)
+        if (pregen?.onLine(line) == true) return
         // Android 环境固有告警（glibc 版 JNA / oshi 降级）：原文写进 logs/android-noise.log，
         // 控制台只留一行提示，避免整屏红字掩盖真正的问题。
         if (noiseSuppressing) {
@@ -636,28 +642,19 @@ class RuntimeController(
         }
     }
 
+    /** Folia 没有 forceload 命令，不启用 */
     private fun startPregen(r: Run) {
-        val cfg = instance.config
+        if (instance.config.type == ServerType.FOLIA) return
         val levelName = runCatching { ServerProperties.parse(propertiesFile.readText())["level-name"] }
             .getOrNull()?.takeIf { it.isNotBlank() } ?: "world"
         val world = File(dir, levelName)
-        val saved = PregenState.load(world)
-        if (cfg.pregenRadius <= 0 || !BundledMods.supports(cfg.type, cfg.mcVersion)) {
-            // 功能关掉后，之前由它设置的边界不能一直留着
-            if (saved.borderRadius > 0) {
-                write(r, PregenEngine.RESET_BORDER)
-                runCatching { PregenState.save(world, saved.copy(borderRadius = 0)) }
-            }
-            return
-        }
         pregen = PregenEngine(
-            targetRadius = cfg.pregenRadius,
-            limitBorder = cfg.pregenBorder,
-            viewDistance = cfg.viewDistance,
-            state = saved,
+            targetRadius = PregenEngine.autoRadius(freeMb()),
+            state = PregenState.load(world),
             send = { write(r, it) },
             save = { s -> runCatching { PregenState.save(world, s) } },
             notice = { appendLocal(it) },
+            later = { next -> scope.launch { delay(PregenEngine.GAP_MS); next() } },
         )
         pregenJob?.cancel()
         pregenJob = scope.launch {
@@ -668,12 +665,15 @@ class RuntimeController(
         }
     }
 
+    private fun freeMb(): Long = dir.usableSpace / (1024 * 1024)
+
     private fun tickPregen() {
         val engine = pregen ?: return
         engine.tick(
             DeviceHealthReader.read(appCtx),
             _state.value.players,
-            busy = { synchronized(lifecycle) { maintenance || _state.value.state != InstanceState.RUNNING } },
+            busy = synchronized(lifecycle) { maintenance || _state.value.state != InstanceState.RUNNING },
+            lowStorage = freeMb() < PregenEngine.MIN_FREE_MB,
         )
         _state.update { it.copy(pregen = engine.status) }
     }

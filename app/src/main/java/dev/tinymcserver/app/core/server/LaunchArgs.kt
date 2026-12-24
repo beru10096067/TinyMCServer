@@ -17,8 +17,9 @@ import java.io.File
  */
 object LaunchArgs {
 
-    fun build(jreHome: File, cfg: InstanceConfig, instanceDir: File, jar: File): List<String> {
+    fun build(jreHome: File, cfg: InstanceConfig, instanceDir: File, jar: File, phoneAgent: File? = null): List<String> {
         val args = jvmArgs(jreHome, cfg, instanceDir).toMutableList()
+        if (phoneAgent != null) args += agent(phoneAgent)
         if (cfg.type.usesInstaller) {
             // 控制台走普通 stdin / stdout：不让 jline 去探测 Android 上不存在的终端
             args += "-Dterminal.jline=false"
@@ -32,6 +33,8 @@ object LaunchArgs {
         args += "nogui"
         return args
     }
+
+    fun agent(lib: File): String = "-agentpath:${lib.absolutePath}"
 
     /** Forge / NeoForge 安装器：与服务端用同一套 JVM 参数（GC / JIT 预设），否则安装时可能遇到服务端已规避的崩溃 */
     fun forgeInstaller(jreHome: File, cfg: InstanceConfig, instanceDir: File, installer: File): List<String> =

@@ -102,6 +102,8 @@ class ServerRulesTest {
         assertEquals(listOf("@${jar.absolutePath}", "nogui"), forge.takeLast(2))
         assertTrue("-jar" !in forge)
         val paper = LaunchArgs.build(File("/jre"), InstanceConfig("a", "paper", "1.20.1"), tmp.root, jar)
+        val agent = LaunchArgs.build(File("/jre"), InstanceConfig("a", "paper", "1.20.1"), tmp.root, jar, File("/a/lib.so"))
+        assertTrue(agent.indexOf("-agentpath:/a/lib.so") in 1 until agent.indexOf("-jar"))
         assertEquals(listOf("-jar", jar.absolutePath, "nogui"), paper.takeLast(3))
     }
 

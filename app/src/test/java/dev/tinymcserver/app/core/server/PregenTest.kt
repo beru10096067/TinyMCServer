@@ -1,7 +1,5 @@
 package dev.tinymcserver.app.core.server
 
-import dev.tinymcserver.app.core.model.InstanceConfig
-import dev.tinymcserver.app.core.util.HeapAdvisor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,120 +9,161 @@ class PregenTest {
     private val sent = mutableListOf<String>()
     private var state = PregenState()
     private val charging = DeviceHealth(charging = true, batteryTempC = 30f)
-    private val onBattery = DeviceHealth(charging = false, batteryPercent = 80, batteryTempC = 30f)
 
-    private fun engine(target: Int = 1000, border: Boolean = true, view: Int = 8) =
-        PregenEngine(target, border, view, state, { sent += it }, { state = it }, {})
+    /** 服务端：强制加载中的区块、曾经生成过的区块 */
+    private val forced = mutableSetOf<Pair<Int, Int>>()
+    private val generated = mutableSetOf<Pair<Int, Int>>()
+    private var answered = 0
 
-    private fun PregenEngine.chunky(msg: String) =
-        onLine("[05:47:04] [Server thread/INFO] [minecraft/MinecraftServer]: [Chunky] $msg")
+    private fun engine(target: Int = 100) = PregenEngine(target, state, { sent += it }, { state = it }, {}, { it() })
 
-    private fun PregenEngine.go(h: DeviceHealth = charging, players: Int = 0, busy: Boolean = false) =
-        tick(h, players, { busy })
+    private fun PregenEngine.go(h: DeviceHealth = charging, players: Int = 0, busy: Boolean = false, lowStorage: Boolean = false) =
+        tick(h, players, busy, lowStorage)
 
-    private fun PregenEngine.locate() {
-        go()
-        chunky("Center changed to 16.0, -48.0.")
-        sent.clear()
+    private fun line(msg: String) = "[05:47:04] [Server thread/INFO] [minecraft/MinecraftServer]: $msg"
+
+    /** 按原版的格式回复最多 [max] 条还没回复的命令 */
+    private fun PregenEngine.serve(max: Int = Int.MAX_VALUE) {
+        var n = 0
+        while (answered < sent.size && n++ < max) onLine(line(reply(sent[answered++])))
     }
 
-    private fun PregenEngine.finishStep(h: DeviceHealth = charging) {
-        go(h)
-        chunky("Task started in minecraft:overworld for the square region centered at 16, -48 with radius 1.")
-        chunky("Task finished for minecraft:overworld. Processed: 1 chunks (100.00%), Total time: 0:00:01")
-    }
-
-    @Test fun expandsInRingsAndOpensBorderBehind() {
-        val e = engine()
-        e.locate()
-        e.finishStep()
-        assertEquals(400, state.doneRadius)
-        // 边界 = 已生成半径 - (视距 + 2) 个区块，直径 = 2 倍
-        assertEquals(
-            listOf("chunky radius 400", "chunky start", "worldborder center 16.0 -48.0", "worldborder set 480"), sent,
-        )
-        repeat(3) { e.finishStep() }
-        assertEquals(1000, state.doneRadius)
-        assertEquals(840, state.borderRadius)
-        sent.clear()
-        e.go()
-        assertTrue(sent.isEmpty())
-    }
-
-    @Test fun pausesForPlayersHeatAndBackupThenContinues() {
-        for ((h, players, busy) in listOf(
-            Triple(charging, 1, false),
-            Triple(charging.copy(batteryTempC = 43f), 0, false),
-            Triple(charging.copy(thermalHeadroom = 0.9f), 0, false),
-            Triple(charging, 0, true),
-        )) {
-            sent.clear(); state = PregenState()
-            val e = engine()
-            e.locate()
-            e.go()
-            e.chunky("Task started in minecraft:overworld for ...")
-            sent.clear()
-            e.go(h, players, busy)
-            assertEquals(listOf("chunky pause"), sent)
-            sent.clear()
-            e.go()
-            assertEquals(listOf("chunky radius 400", "chunky start"), sent)
-            e.chunky("A task was already started for this world. To continue running it, type 'chunky continue'.")
-            assertEquals("chunky continue", sent.last())
+    private fun reply(cmd: String): String {
+        val a = cmd.split(" ")
+        fun area(): List<Pair<Int, Int>> {
+            val (x1, z1, x2, z2) = a.drop(2).map { it.toInt() shr 4 }
+            return (x1..x2).flatMap { x -> (z1..z2).map { x to it } }
+        }
+        fun span(c: List<Pair<Int, Int>>) = "from [${c.first().first}, ${c.first().second}] to [${c.last().first}, ${c.last().second}]"
+        return when {
+            cmd == "forceload query" ->
+                if (forced.isEmpty()) "No force loaded chunks were found in minecraft:overworld"
+                else "${forced.size} force loaded chunks were found in minecraft:overworld at: " +
+                    forced.joinToString { "[${it.first}, ${it.second}]" }
+            cmd == "forceload query ~ ~" -> "Chunk at [-2, 3] in minecraft:overworld is not marked for force loading"
+            cmd.startsWith("forceload add") -> area().let { c ->
+                generated += c
+                // 1.20.1 会把数量误印成坐标
+                if (forced.addAll(c)) "Marked [0, 0] chunks in minecraft:overworld ${span(c)} to be force loaded"
+                else "No chunks were marked for force loading"
+            }
+            cmd.startsWith("forceload remove") -> area().let { c ->
+                if (forced.removeAll(c.toSet())) "Unmarked 4 chunks in minecraft:overworld ${span(c)} for force loading"
+                else "No chunks were removed from force loading"
+            }
+            cmd == "save-all flush" -> "Saved the game"
+            else -> "ok"
         }
     }
 
-    @Test fun onlyFirstRingRunsOnBattery() {
+    @Test fun spiralCoversEverySquareOnce() {
+        val r = 5
+        val n = (2 * r + 1) * (2 * r + 1)
+        val seen = (0 until n).map { PregenEngine.spiral(it) }
+        assertEquals(n, seen.toSet().size)
+        assertTrue(seen.all { it.first in -r..r && it.second in -r..r })
+        assertEquals(seen.map { maxOf(kotlin.math.abs(it.first), kotlin.math.abs(it.second)) }.sorted(), seen.map { maxOf(kotlin.math.abs(it.first), kotlin.math.abs(it.second)) })
+    }
+
+    @Test fun generatesWholeAreaAndLeavesNothingForced() {
         val e = engine()
-        e.locate()
-        e.finishStep(onBattery)
-        assertEquals(400, state.doneRadius)
+        e.go()
+        e.serve()
+        // 半径 100 → 中心加 4 圈，9×9 格，每格 4 个区块
+        assertEquals(81, state.done)
+        assertEquals(81 * 4, generated.size)
+        assertTrue(forced.isEmpty())
+        assertTrue(e.idle)
+        // 全部完成后再次启动，不再发送任何命令
         sent.clear()
-        e.go(onBattery)
+        engine().go()
         assertTrue(sent.isEmpty())
     }
 
-    @Test fun replacesSavedTaskWithDifferentRadius() {
-        state = PregenState(doneRadius = 400, runningRadius = 900)
+    @Test fun neverUnforcesChunksTheUserForced() {
+        val mine = setOf(-2 to 3, 1 to 6)
+        forced += mine
         val e = engine()
-        e.locate()
         e.go()
-        e.chunky("A task was already started for this world. ...")
-        assertEquals("chunky confirm", sent.last())
+        e.serve()
+        assertEquals(81, state.done)
+        assertEquals(mine, forced)
     }
 
-    @Test fun retriesWhenPausedTaskIsStillStopping() {
-        val e = engine()
-        e.locate()
-        e.go()
-        e.chunky("Task already started for minecraft:overworld!")
-        sent.clear()
-        e.go()
-        assertEquals(listOf("chunky radius 400", "chunky start"), sent)
+    @Test fun pausesBetweenTilesAndContinues() {
+        val pauses = listOf<PregenEngine.() -> Unit>(
+            { go(players = 1) },
+            { go(charging.copy(batteryTempC = 43f)) },
+            { go(charging.copy(thermalHeadroom = 0.9f)) },
+            { go(charging.copy(charging = false)) },
+            { go(busy = true) },
+            { go(lowStorage = true) },
+            { pauseNow() },
+        )
+        for (pause in pauses) {
+            sent.clear(); answered = 0; state = PregenState(); forced.clear(); generated.clear()
+            val e = engine()
+            e.go()
+            e.serve(20)
+            assertTrue(sent.last().startsWith("forceload add") || sent.last().startsWith("forceload remove"))
+            e.pause()
+            assertFalse(e.idle)
+            e.serve()
+            assertTrue(e.idle)
+            assertTrue(forced.isEmpty())
+            val before = generated.size
+            assertTrue(before < 81 * 4)
+            e.go()
+            e.serve()
+            assertEquals(81 * 4, generated.size)
+        }
     }
 
-    @Test fun turningBorderOffRestoresVanillaBorder() {
-        state = PregenState(doneRadius = 1000, borderRadius = 840)
-        val e = engine(border = false)
+    @Test fun clearsLeftoverAfterCrashEvenWhenNotAllowed() {
+        val mine = setOf(-2 to 3)
+        forced += mine
+        val e = engine()
         e.go()
-        e.chunky("Center changed to 0.0, 0.0.")
-        assertEquals("worldborder set 59999968", sent.last())
+        e.serve(15)
+        while (!sent.last().startsWith("forceload remove")) e.serve(1)
+        // 在取消标记之前崩溃
+        assertEquals(5, forced.size)
+        sent.clear(); answered = 0
+        val again = engine()
+        again.go(charging.copy(charging = false))
+        again.serve()
+        assertEquals(mine, forced)
+        again.go()
+        again.serve()
+        assertEquals(81, state.done)
+        assertEquals(mine, forced)
+    }
+
+    @Test fun recordsProgressOnlyAfterSave() {
+        val e = engine()
+        e.go()
+        while (sent.last() != "save-all flush") e.serve(1)
+        assertEquals(0, state.done)
+        e.serve(1)
+        assertEquals(64, state.done)
+    }
+
+    @Test fun removesBorderSetByOldVersion() {
+        state = PregenState(borderRadius = 840)
+        engine().go()
+        assertEquals("worldborder set 59999968", sent.first())
         assertEquals(0, state.borderRadius)
     }
 
-    @Test fun ignoresChatAndReportsMissingChunky() {
+    @Test fun ignoresChatAndStopsWithoutCommand() {
         val e = engine()
-        e.locate()
         e.go()
-        e.chunky("Task started in minecraft:overworld for ...")
-        e.onLine("[1] [Server thread/INFO]: <Steve> [Chunky] Task finished for minecraft:overworld.")
-        assertEquals(0, state.doneRadius)
-
-        val none = engine()
-        none.go()
-        none.onLine("[1] [Server thread/INFO]: Unknown or incomplete command, see below for error")
+        assertFalse(e.onLine("[1] [Server thread/INFO]: <Steve> No force loaded chunks were found in x"))
+        assertFalse(e.idle)
+        assertTrue(e.onLine("[1] [Server thread/INFO]: Unknown or incomplete command, see below for error"))
+        assertTrue(e.idle)
         sent.clear()
-        none.go()
+        e.go()
         assertTrue(sent.isEmpty())
     }
 
@@ -132,18 +171,5 @@ class PregenTest {
         assertFalse(PregenEngine.isHot(DeviceHealth(batteryTempC = 41f), wasHot = false))
         assertTrue(PregenEngine.isHot(DeviceHealth(batteryTempC = 41f), wasHot = true))
         assertFalse(PregenEngine.isHot(DeviceHealth(thermalHeadroom = Float.NaN), wasHot = true))
-    }
-
-    @Test fun bundledModsSkipPresentAndConflicting() {
-        val cfg = InstanceConfig("t", "forge", "1.20.1", lightMods = true, pregenRadius = 1000)
-        assertEquals(listOf("radium", "modernfix", "chunky"), BundledMods.missing(cfg, emptyList()).map { it.key })
-        assertEquals(listOf("modernfix"), BundledMods.missing(cfg, listOf("canary-mc1.20.1.jar", "Chunky-1.3.146.jar")).map { it.key })
-        assertTrue(BundledMods.missing(cfg.copy(mcVersion = "1.21.1"), emptyList()).isEmpty())
-    }
-
-    @Test fun distancesFollowRam() {
-        assertEquals(5 to 4, HeapAdvisor.defaultDistances(3_700))
-        assertEquals(6 to 5, HeapAdvisor.defaultDistances(7_400))
-        assertEquals(8 to 6, HeapAdvisor.defaultDistances(11_300))
     }
 }
