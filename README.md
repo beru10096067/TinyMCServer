@@ -1,7 +1,21 @@
+> ## 📥 ダウンロード（TinyMC Personal）
+>
+> | | 🟢 安定版 | 🧪 実験版 |
+> |---|---|---|
+> | こんな人に | ふだん使う人（迷ったらこちら） | 新機能を試したい人 |
+> | 版 | 1.5.0-p2 | 1.6.0-p3 |
+> | ブランチ | [`main`](https://github.com/beru10096067/TinyMCServer/tree/main) | [`phone-optimized`](https://github.com/beru10096067/TinyMCServer/tree/phone-optimized) |
+> | APK | **[ダウンロードページ](https://github.com/beru10096067/TinyMCServer/releases/tag/v1.5.0-p2)** | **[ダウンロードページ](https://github.com/beru10096067/TinyMCServer/releases/tag/v1.6.0-p3)** |
+>
+> - ページ下部の「Assets」にある `.apk` を選びます。Android 8.0 以上、arm64 の端末が必要です。
+> - 2つの版は同じアプリとして上書きされ、同時には入りません。
+> - ⚠️ 実験版から安定版へ戻すにはアンインストールが必要で、**ワールドも消えます**。先にバックアップをアプリの外へ書き出してください。
+> - アプリ内の更新確認は本家版を見ます。この版の更新は上の表から行ってください。
+
 > ## 個人用フォーク（TinyMC Personal）
 >
 > [TinyMCServer/TinyMCServer](https://github.com/TinyMCServer/TinyMCServer) v1.4.9（`e9967b6`）を 2026-12-22 に改変した**非公式の個人用版**です。ライセンスは元と同じ AGPL-3.0。
-> 変更点は [CHANGELOG.md](CHANGELOG.md) の `1.4.9-p2` を参照してください。
+> 変更点は [CHANGELOG.md](CHANGELOG.md) を参照してください。
 >
 > - パッケージ名は `dev.tinymcserver.app.personal`。公式版と同時にインストールでき、データは共有しません。
 > - GitHub Actions の「Build」でテストと APK の作成ができます。Secrets に `KEYSTORE_B64` と `KEYSTORE_PASSWORD` がない場合は仮の鍵で署名されるため、その APK では導入済みのアプリを上書き更新できません。
