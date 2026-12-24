@@ -8,5 +8,5 @@ OUT=../../app/src/main/assets/agent/libphone-agent.so
     -O2 -Wall -Wextra -Werror -shared -fPIC -s \
     -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" \
     -Wl,-soname,libphone-agent.so -Wl,-z,max-page-size=16384 \
-    -o "$OUT" phone-agent.c
+    -o "$OUT" phone-agent.c tuner.c
 ls -l "$OUT"

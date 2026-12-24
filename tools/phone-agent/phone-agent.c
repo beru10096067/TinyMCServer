@@ -8,6 +8,7 @@
  * 内蔵 JRE には libinstrument.so が無く -javaagent が使えないため、C で書いて -agentpath で読み込む。
  */
 #define _GNU_SOURCE
+#include "tuner.h"
 #include <jvmti.h>
 #include <stdio.h>
 #include <string.h>
@@ -77,6 +78,7 @@ static void JNICALL on_class(jvmtiEnv *ti, JNIEnv *env, jclass redefined, jobjec
 static void JNICALL on_init(jvmtiEnv *ti, JNIEnv *env, jthread thread) {
     (void) env; (void) thread;
     (*ti)->SetEventNotificationMode(ti, JVMTI_ENABLE, JVMTI_EVENT_CLASS_FILE_LOAD_HOOK, NULL);
+    tuner_start();
 }
 
 /* 失敗しても JNI_OK を返す。エラーを返すと JVM が起動しない */
