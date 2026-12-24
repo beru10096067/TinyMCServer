@@ -8,14 +8,18 @@
  * 内蔵 JRE には libinstrument.so が無く -javaagent が使えないため、C で書いて -agentpath で読み込む。
  */
 #define _GNU_SOURCE
+#include "memo.h"
 #include "tuner.h"
 #include <jvmti.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* この文字列を持つクラス（BlockableEventLoop など）の待ち時間を延ばす。仕事が入れば unpark ですぐ起きる */
 static const char WAIT_MARK[] = "waiting for tasks";
 static const char WATCHER[] = "com/electronwill/nightconfig/core/file/FileWatcher$WatcherThread";
+
+static char *memo_jar;
 
 static jint u2(const unsigned char *p) { return p[0] << 8 | p[1]; }
 
@@ -49,8 +53,9 @@ static jint find_long(const unsigned char *b, jint len, jlong from) {
 static void JNICALL on_class(jvmtiEnv *ti, JNIEnv *env, jclass redefined, jobject loader, const char *name,
                              jobject domain, jint len, const unsigned char *data,
                              jint *new_len, unsigned char **new_data) {
-    (void) env; (void) redefined; (void) domain;
+    (void) redefined; (void) domain;
     if (loader == NULL || name == NULL) return;
+    memo_class(ti, env, loader, name, len, data, new_len, new_data);
     jlong from, to;
     if (strcmp(name, WATCHER) == 0) {
         from = 1000; to = 100000000;
@@ -76,14 +81,17 @@ static void JNICALL on_class(jvmtiEnv *ti, JNIEnv *env, jclass redefined, jobjec
 
 /* JVM 自身の起動が終わってから有効にし、起動時間への影響を抑える */
 static void JNICALL on_init(jvmtiEnv *ti, JNIEnv *env, jthread thread) {
-    (void) env; (void) thread;
+    (void) thread;
+    if (memo_jar != NULL) memo_start(ti, env, memo_jar);
     (*ti)->SetEventNotificationMode(ti, JVMTI_ENABLE, JVMTI_EVENT_CLASS_FILE_LOAD_HOOK, NULL);
     tuner_start();
 }
 
-/* 失敗しても JNI_OK を返す。エラーを返すと JVM が起動しない */
+/* options は「同じ計算を省く」書き換えの jar。無ければ使わない。
+ * 失敗しても JNI_OK を返す。エラーを返すと JVM が起動しない */
 JNIEXPORT jint JNICALL Agent_OnLoad(JavaVM *vm, char *options, void *reserved) {
-    (void) options; (void) reserved;
+    (void) reserved;
+    if (options != NULL && options[0] != 0) memo_jar = strdup(options);
     jvmtiEnv *ti;
     if ((*vm)->GetEnv(vm, (void **) &ti, JVMTI_VERSION_11) != JNI_OK) return JNI_OK;
     jvmtiEventCallbacks cb;

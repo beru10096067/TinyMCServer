@@ -387,7 +387,7 @@ class RuntimeController(
             appendLine(t("[Tiny] 使用 JRE %s 启动：%s %s", major, instance.config.type.display, instance.config.mcVersion))
             if (jnaDir != null) appendLine(t("[Tiny] 已为服务端启用 Android 版 JNA 原生库"))
 
-            val args = LaunchArgs.build(jreHome, instance.config, dir, jar, PhoneAgent.prepare(appCtx, major, dir))
+            val args = LaunchArgs.build(jreHome, instance.config, dir, jar, PhoneAgent.prepare(appCtx, instance.config, major, dir))
             appendLine(t("[Tiny] 启动参数: ") + args.drop(1).joinToString(" "))
             val pb = LaunchArgs.process(args, jreHome, dir)
             val r = synchronized(lifecycle) {

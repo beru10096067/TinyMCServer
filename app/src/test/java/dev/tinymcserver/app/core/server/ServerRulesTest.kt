@@ -5,6 +5,7 @@ import dev.tinymcserver.app.core.model.InstanceState
 import dev.tinymcserver.app.core.model.ServerType
 import dev.tinymcserver.app.core.util.HeapAdvisor
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -15,6 +16,13 @@ import java.io.File
 class ServerRulesTest {
 
     @get:Rule val tmp = TemporaryFolder()
+
+    @Test
+    fun `同じ計算の省略は Forge 1_20_1 だけに付ける`() {
+        assertTrue(PhoneAgent.usesMemo(InstanceConfig("a", "forge", "1.20.1")))
+        assertFalse(PhoneAgent.usesMemo(InstanceConfig("a", "forge", "1.21.1")))
+        assertFalse(PhoneAgent.usesMemo(InstanceConfig("a", "vanilla", "1.20.1")))
+    }
 
     @Test fun `exit state`() {
         assertEquals(InstanceState.STOPPED, LifecyclePolicy.finalState(true, 143, true))
@@ -102,8 +110,8 @@ class ServerRulesTest {
         assertEquals(listOf("@${jar.absolutePath}", "nogui"), forge.takeLast(2))
         assertTrue("-jar" !in forge)
         val paper = LaunchArgs.build(File("/jre"), InstanceConfig("a", "paper", "1.20.1"), tmp.root, jar)
-        val agent = LaunchArgs.build(File("/jre"), InstanceConfig("a", "paper", "1.20.1"), tmp.root, jar, File("/a/lib.so"))
-        assertTrue(agent.indexOf("-agentpath:/a/lib.so") in 1 until agent.indexOf("-jar"))
+        val agent = LaunchArgs.build(File("/jre"), InstanceConfig("a", "paper", "1.20.1"), tmp.root, jar, LaunchArgs.agent(File("/a/lib.so"), File("/a/memo.jar")))
+        assertTrue(agent.indexOf("-agentpath:/a/lib.so=/a/memo.jar") in 1 until agent.indexOf("-jar"))
         assertEquals(listOf("-jar", jar.absolutePath, "nogui"), paper.takeLast(3))
     }
 

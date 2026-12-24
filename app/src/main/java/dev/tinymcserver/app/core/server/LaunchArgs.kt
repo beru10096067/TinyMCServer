@@ -17,9 +17,9 @@ import java.io.File
  */
 object LaunchArgs {
 
-    fun build(jreHome: File, cfg: InstanceConfig, instanceDir: File, jar: File, phoneAgent: File? = null): List<String> {
+    fun build(jreHome: File, cfg: InstanceConfig, instanceDir: File, jar: File, phoneAgent: String? = null): List<String> {
         val args = jvmArgs(jreHome, cfg, instanceDir).toMutableList()
-        if (phoneAgent != null) args += agent(phoneAgent)
+        if (phoneAgent != null) args += phoneAgent
         if (cfg.type.usesInstaller) {
             // 控制台走普通 stdin / stdout：不让 jline 去探测 Android 上不存在的终端
             args += "-Dterminal.jline=false"
@@ -34,7 +34,9 @@ object LaunchArgs {
         return args
     }
 
-    fun agent(lib: File): String = "-agentpath:${lib.absolutePath}"
+    /** [memo] 是「周围没变就不重复计算」的改写器，只有部分服务端用得上 */
+    fun agent(lib: File, memo: File? = null): String =
+        "-agentpath:${lib.absolutePath}" + if (memo == null) "" else "=${memo.absolutePath}"
 
     /** Forge / NeoForge 安装器：与服务端用同一套 JVM 参数（GC / JIT 预设），否则安装时可能遇到服务端已规避的崩溃 */
     fun forgeInstaller(jreHome: File, cfg: InstanceConfig, instanceDir: File, installer: File): List<String> =
