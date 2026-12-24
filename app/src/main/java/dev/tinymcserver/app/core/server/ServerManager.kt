@@ -13,6 +13,7 @@ import dev.tinymcserver.app.core.storage.InstanceStore
 import dev.tinymcserver.app.core.storage.Paths
 import dev.tinymcserver.app.core.trigger.TriggerEngine
 import dev.tinymcserver.app.core.storage.ServerProperties
+import dev.tinymcserver.app.core.util.DeviceHealthReader
 import dev.tinymcserver.app.core.util.ProcessUtil
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -96,6 +97,8 @@ class RuntimeController(
     private var restartCount = 0
     private var restartJob: Job? = null
     private var memJob: Job? = null
+    private var pregenJob: Job? = null
+    @Volatile private var pregen: PregenEngine? = null
 
     private val writeLock = Any()
     /** 命令按提交顺序逐条写入 */
@@ -172,6 +175,7 @@ class RuntimeController(
             cur
         }
         try {
+            pregen?.pauseNow()
             write(r, "save-off")
             val saved = CompletableDeferred<Boolean>()
             val listener: (String) -> Unit = { line -> LogParser.saveResult(line)?.let { saved.complete(it) } }
@@ -462,6 +466,8 @@ class RuntimeController(
         current = null
         runCatching { r.writer.close() }
         memJob?.cancel()
+        pregenJob?.cancel()
+        pregen = null
         runCatching { TriggerEngine.unregister(instance.id) }
         runCatching { FrpAutoStarter.onServerStopped(instance.id) }
         flushNoise()
@@ -486,6 +492,7 @@ class RuntimeController(
                     onlinePlayers = emptyList(),
                     pid = -1,
                     memoryUsedMb = 0,
+                    pregen = "",
                 )
             }
             if (end == InstanceState.CRASHED) scheduleRestart(uptime)
@@ -550,6 +557,7 @@ class RuntimeController(
     private fun handleLine(r: Run, line: String) {
         lineListeners.forEach { l -> runCatching { l(line) } }
         runCatching { TriggerEngine.onLine(instance.id, line) }
+        pregen?.onLine(line)
         // Android 环境固有告警（glibc 版 JNA / oshi 降级）：原文写进 logs/android-noise.log，
         // 控制台只留一行提示，避免整屏红字掩盖真正的问题。
         if (noiseSuppressing) {
@@ -580,6 +588,8 @@ class RuntimeController(
                 }
                 cur.copy(onlinePlayers = online, players = online.size)
             }
+            // 玩家一进来就让出 CPU，不等下一次定时检查
+            tickPregen()
         }
         when {
             LogParser.isOom(line) -> appendLocal(t("检测到内存溢出(OOM)，建议提高 Xmx 或降低视距"))
@@ -588,6 +598,7 @@ class RuntimeController(
                 // 启动阶段的固有告警此时统一收尾，只留一行提示
                 flushNoise()
                 appendLocal(t("服务端已就绪"))
+                startPregen(r)
             }
         }
     }
@@ -623,6 +634,48 @@ class RuntimeController(
                 synchronized(ring) { _log.value = ring.toList() }
             }
         }
+    }
+
+    private fun startPregen(r: Run) {
+        val cfg = instance.config
+        val levelName = runCatching { ServerProperties.parse(propertiesFile.readText())["level-name"] }
+            .getOrNull()?.takeIf { it.isNotBlank() } ?: "world"
+        val world = File(dir, levelName)
+        val saved = PregenState.load(world)
+        if (cfg.pregenRadius <= 0 || !BundledMods.supports(cfg.type, cfg.mcVersion)) {
+            // 功能关掉后，之前由它设置的边界不能一直留着
+            if (saved.borderRadius > 0) {
+                write(r, PregenEngine.RESET_BORDER)
+                runCatching { PregenState.save(world, saved.copy(borderRadius = 0)) }
+            }
+            return
+        }
+        pregen = PregenEngine(
+            targetRadius = cfg.pregenRadius,
+            limitBorder = cfg.pregenBorder,
+            viewDistance = cfg.viewDistance,
+            state = saved,
+            send = { write(r, it) },
+            save = { s -> runCatching { PregenState.save(world, s) } },
+            notice = { appendLocal(it) },
+        )
+        pregenJob?.cancel()
+        pregenJob = scope.launch {
+            while (true) {
+                tickPregen()
+                delay(10_000)
+            }
+        }
+    }
+
+    private fun tickPregen() {
+        val engine = pregen ?: return
+        engine.tick(
+            DeviceHealthReader.read(appCtx),
+            _state.value.players,
+            busy = { synchronized(lifecycle) { maintenance || _state.value.state != InstanceState.RUNNING } },
+        )
+        _state.update { it.copy(pregen = engine.status) }
     }
 
     private fun startMemorySampler() {

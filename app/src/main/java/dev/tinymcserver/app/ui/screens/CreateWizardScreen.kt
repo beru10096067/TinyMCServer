@@ -48,6 +48,8 @@ import androidx.navigation.NavController
 import dev.tinymcserver.app.core.model.InstanceConfig
 import dev.tinymcserver.app.core.model.ServerInstance
 import dev.tinymcserver.app.core.model.ServerType
+import dev.tinymcserver.app.core.server.BundledMods
+import dev.tinymcserver.app.core.server.PregenEngine
 import dev.tinymcserver.app.core.server.ServerManager
 import dev.tinymcserver.app.core.server.VersionUtil
 import dev.tinymcserver.app.core.storage.EulaManager
@@ -74,7 +76,12 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
     val base: InstanceConfig = remember(editId) {
         existing?.let { vm.currentConfig(it) } ?: InstanceStore.defaultConfig().let {
             val heap = HeapAdvisor.defaultXmx(totalRam)
-            it.copy(xmsMb = heap / 2, xmxMb = heap)
+            val (view, sim) = HeapAdvisor.defaultDistances(totalRam)
+            it.copy(
+                xmsMb = heap / 2, xmxMb = heap, viewDistance = view, simulationDistance = sim,
+                // 只对受支持的版本生效（见 BundledMods.supports）
+                lightMods = true, pregenRadius = 1000, pregenBorder = true,
+            )
         }
     }
     // 已有实例的设置若超过建议上限，保留原值可选
@@ -96,6 +103,9 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
     var whitelist by remember { mutableStateOf(base.whitelist) }
     var motd by remember { mutableStateOf(base.motd) }
     var autoRestart by remember { mutableStateOf(base.autoRestart) }
+    var lightMods by remember { mutableStateOf(base.lightMods) }
+    var pregenRadius by remember { mutableStateOf(base.pregenRadius) }
+    var pregenBorder by remember { mutableStateOf(base.pregenBorder) }
     var foliaThreads by remember { mutableStateOf(base.foliaRegionThreads) }
 
     // 服务器图标：选中后先存到 cache 目录做预览，保存实例时再落到实例目录的 server-icon.png
@@ -304,6 +314,22 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
                 IntStepper(t("模拟距离"), simDistance, { simDistance = it }, 3, 12)
             }
 
+            if (BundledMods.supports(type, mcVersion)) {
+                SectionTitle(t("手机优化"))
+                FieldCard {
+                    SwitchRow(t("自动安装轻量化模组"), lightMods) { lightMods = it }
+                    Hint(t("安装 Radium 与 ModernFix：减轻生物运算，无人在线时几乎不占 CPU。关闭后不会删除已安装的模组。"))
+                    SwitchRow(t("预生成地形"), pregenRadius > 0) { pregenRadius = if (it) 1000 else 0 }
+                    if (pregenRadius > 0) {
+                        IntStepper(t("预生成半径"), pregenRadius, { pregenRadius = it }, 500, 3000, 250, t(" 方块"))
+                        Hint(t("约占用 %s MB 存储空间（原版地形的估算值）", PregenEngine.estimateMb(pregenRadius)))
+                        Hint(t("使用 Chunky，在充电且无人在线时从出生点向外生成主世界；手机发热时自动暂停。"))
+                        SwitchRow(t("只开放已生成的范围"), pregenBorder) { pregenBorder = it }
+                        Hint(t("用世界边界挡住未生成的区域，生成越多范围越大。已有世界若在远处有建筑，请不要开启。"))
+                    }
+                }
+            }
+
             SectionTitle(t("网络与规则"))
             FieldCard {
                 IntStepper(t("端口"), port, { port = it }, 1024, 65535)
@@ -389,6 +415,7 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
                         viewDistance = viewDistance, simulationDistance = simDistance,
                         maxPlayers = maxPlayers, whitelist = whitelist, motd = motd,
                         autoRestart = autoRestart, foliaRegionThreads = foliaThreads,
+                        lightMods = lightMods, pregenRadius = pregenRadius, pregenBorder = pregenBorder,
                     )
                     if (existing == null) {
                         val inst = ServerInstance(
@@ -421,6 +448,8 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
                             val dir = Paths.instanceDir(ctx, existing.id)
                             ServerType.entries.map { it.jarFileName }.distinct().forEach { File(dir, it).delete() }
                             vm.prepareInstance(edited)
+                        } else {
+                            vm.installBundledMods(edited)
                         }
                     }
                     if (nav.previousBackStackEntry != null) nav.popBackStack()
@@ -444,6 +473,23 @@ fun CreateWizardScreen(vm: AppViewModel, nav: NavController, editId: String?) {
             confirmButton = { TextButton(onClick = { showEula = false }) { Text(t("知道了")) } },
         )
     }
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

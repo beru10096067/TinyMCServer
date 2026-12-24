@@ -185,6 +185,13 @@ private fun InstanceCard(
                     modifier = Modifier.weight(1f),
                 )
             }
+            if (st.pregen.isNotEmpty()) {
+                Text(
+                    st.pregen,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                 IconButton(onClick = onOpen) { Icon(Icons.Filled.Terminal, t("控制台")) }
                 IconButton(onClick = onEdit) { Icon(Icons.Filled.Edit, t("编辑")) }

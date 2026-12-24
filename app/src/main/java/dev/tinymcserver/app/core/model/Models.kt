@@ -123,6 +123,12 @@ data class InstanceConfig(
     val extraJvmArgs: String = "",
     val gcPreset: String = "conservative",
     val jitPreset: String = "default",
+    /** 自动安装轻量化模组（见 BundledMods） */
+    val lightMods: Boolean = false,
+    /** 预生成地形的目标半径（方块）；0 = 关闭 */
+    val pregenRadius: Int = 0,
+    /** 世界边界只开放已预生成的范围 */
+    val pregenBorder: Boolean = false,
 ) {
     val type: ServerType get() = ServerType.fromKey(typeKey)
     val jre: JreVersion get() = JreVersion.fromMajor(jreMajor)
@@ -153,6 +159,8 @@ data class InstanceRuntime(
     val onlinePlayers: List<String> = emptyList(),
     val maxPlayers: Int = 0,
     val memoryUsedMb: Long = 0,
+    /** 预生成进度的一句话说明；空串 = 未启用 */
+    val pregen: String = "",
     val memoryMaxMb: Long = 0,
     val startedAt: Long = 0,
     val exitCode: Int? = null,

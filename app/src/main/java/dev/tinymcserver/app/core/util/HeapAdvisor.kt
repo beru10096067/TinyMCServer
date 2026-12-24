@@ -21,6 +21,13 @@ object HeapAdvisor {
         else -> 1024
     }
 
+    /** 新建实例的默认（视距, 模拟距离） */
+    fun defaultDistances(totalMb: Int): Pair<Int, Int> = when {
+        totalMb <= 0 || totalMb >= 10_000 -> 8 to 6
+        totalMb >= 5_000 -> 6 to 5
+        else -> 5 to 4
+    }
+
     /** 可选的最大 Xmx：物理内存的 3/4，按 512 取整；JVM 堆外与系统还要用剩下的部分 */
     fun maxXmx(totalMb: Int): Int =
         if (totalMb <= 0) 16384 else (totalMb * 3 / 4 / 512 * 512).coerceIn(1024, 16384)

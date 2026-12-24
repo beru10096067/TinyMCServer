@@ -214,6 +214,7 @@ fun ConsoleScreen(vm: AppViewModel, nav: NavController, id: String) {
                         t("玩家 %s/%s   内存 %s/%sMB", st.players, st.maxPlayers, st.memoryUsedMb, st.memoryMaxMb),
                     style = MaterialTheme.typography.bodySmall,
                 )
+                if (st.pregen.isNotEmpty()) Text(st.pregen, style = MaterialTheme.typography.bodySmall)
                 Text(
                     t("局域网连接：%s : %s   ·   %s %s   ·   JRE %s",
                         ip ?: "未连接", inst.config.port, inst.config.type.display,

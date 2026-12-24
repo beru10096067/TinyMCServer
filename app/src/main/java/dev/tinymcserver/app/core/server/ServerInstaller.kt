@@ -22,7 +22,9 @@ object ServerInstaller {
     ): File = withContext(Dispatchers.IO) {
         Settings.attach(ctx)
         if (instance.config.type.usesInstaller) {
-            return@withContext ForgeInstaller.install(ctx, instance, isCancelled, onProgress)
+            val args = ForgeInstaller.install(ctx, instance, isCancelled, onProgress)
+            BundledMods.install(Paths.instanceDir(ctx, instance.id), instance.config, isCancelled, onProgress)
+            return@withContext args
         }
         val dir = Paths.instanceDir(ctx, instance.id)
         val jar = File(dir, instance.jarFile)
