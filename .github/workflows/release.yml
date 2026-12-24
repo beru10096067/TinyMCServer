@@ -1,0 +1,155 @@
+name: APKを公開
+
+# 「Run workflow」を押したときだけ動く。まだ公開していない版だけを Releases に載せる。
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 公開する版
+        type: choice
+        default: 両方
+        options: [両方, 安定版, 実験版]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: 安定版, icon: 🟢, branch: main }
+          - { label: 実験版, icon: 🧪, branch: phone-optimized }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: ${{ matrix.label }}
+      ICON: ${{ matrix.icon }}
+      BRANCH: ${{ matrix.branch }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 公開が必要か確認
+        id: plan
+        run: |
+          set -euo pipefail
+          if [ "$CHANNEL" != 両方 ] && [ "$CHANNEL" != "$LABEL" ]; then
+            echo "::notice::$LABEL は選ばれていないため、何もしません"
+            exit 0
+          fi
+          version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' app/build.gradle.kts)
+          [ -n "$version" ] || { echo "::error::versionName を読み取れません"; exit 1; }
+          tag="v$version"
+          apk="TinyMC-Personal-$version.apk"
+          # 既にタグがある版は、ブランチの先端ではなくタグの時点のコードから作る
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            git checkout -q --detach "refs/tags/$tag"
+          fi
+          exists=false
+          if assets=$(gh release view "$tag" --json assets --jq '.assets[].name' 2>/tmp/err); then
+            exists=true
+            if grep -qxF "$apk" <<<"$assets"; then
+              echo "::notice::$LABEL $version は公開済みです。新しく公開するには versionName を上げてください"
+              exit 0
+            fi
+          elif ! grep -qi 'not found' /tmp/err; then
+            cat /tmp/err; exit 1
+          fi
+          {
+            echo "go=true"
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "apk=$apk"
+            echo "exists=$exists"
+            echo "sha=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: 署名鍵を準備
+        if: steps.plan.outputs.go == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Secrets の KEYSTORE_B64 と KEYSTORE_PASSWORD を登録してください"
+            exit 1
+          fi
+          base64 -di <<<"$KEYSTORE_B64" > "$RUNNER_TEMP/personal.jks"
+          keytool -list -keystore "$RUNNER_TEMP/personal.jks" -storepass:env KEYSTORE_PASSWORD -alias personal >/dev/null \
+            || { echo "::error::署名鍵を開けません。登録した2つの値を確認してください"; exit 1; }
+          {
+            echo "RELEASE_STORE_FILE=$RUNNER_TEMP/personal.jks"
+            echo "RELEASE_STORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "RELEASE_KEY_ALIAS=personal"
+            echo "RELEASE_KEY_PASSWORD=$KEYSTORE_PASSWORD"
+          } > local.properties
+
+      - uses: actions/setup-java@v4
+        if: steps.plan.outputs.go == 'true'
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: テストと APK の作成
+        if: steps.plan.outputs.go == 'true'
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+
+      - name: 署名と版を確認
+        if: steps.plan.outputs.go == 'true'
+        env:
+          # 導入済みのアプリを上書き更新できる鍵（証明書の SHA-256。秘密ではない）
+          CERT_SHA256: f2c444f2a6b36fdf7ea2f6cae7d6f3958858c2a3b0059e14728ee222407da370
+          VERSION: ${{ steps.plan.outputs.version }}
+          APK: ${{ steps.plan.outputs.apk }}
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/$APK"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$RUNNER_TEMP/$APK" | tee /tmp/certs
+          grep -q "SHA-256 digest: $CERT_SHA256" /tmp/certs || { echo "::error::署名鍵が違います"; exit 1; }
+          "$tools/aapt2" dump badging "$RUNNER_TEMP/$APK" > /tmp/badging
+          grep -F "versionName='$VERSION'" /tmp/badging
+
+      - name: Releases に公開
+        if: steps.plan.outputs.go == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          TAG: ${{ steps.plan.outputs.tag }}
+          APK: ${{ steps.plan.outputs.apk }}
+          EXISTS: ${{ steps.plan.outputs.exists }}
+          SHA: ${{ steps.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EXISTS" = true ]; then
+            gh release upload "$TAG" "$RUNNER_TEMP/$APK"
+          else
+            if [ "$BRANCH" = main ]; then
+              flags=(--latest)
+              intro="ふだん使う人はこちら。main ブランチの版です。"
+            else
+              flags=(--prerelease)
+              intro="新機能を試す人向け。$BRANCH ブランチの版です。安定版へ戻すにはアンインストールが必要で、ワールドも消えます。先にバックアップをアプリの外へ書き出してください。"
+            fi
+            changes=$(awk -v h="## [$VERSION]" 'index($0,h)==1{f=1;next} f&&(/^## \[/||/^---$/){exit} f' CHANGELOG.md)
+            printf '%s\n\n%s\n' "$intro" "$changes" > /tmp/notes.md
+            gh release create "$TAG" "$RUNNER_TEMP/$APK" --target "$SHA" --title "$ICON$LABEL $VERSION" --notes-file /tmp/notes.md "${flags[@]}"
+          fi
+          echo "### $ICON$LABEL $VERSION を公開しました" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
