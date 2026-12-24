@@ -90,6 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import dev.tinymcserver.app.core.i18n.ja
 import dev.tinymcserver.app.core.i18n.t
 
 /**
@@ -355,6 +356,7 @@ fun ConsoleScreen(vm: AppViewModel, nav: NavController, id: String) {
                             .padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        Button(onClick = { nav.navigate("friends") }) { Text(ja("友達を呼ぶ", "Invite friends")) }
                         OutlinedButton(onClick = { nav.navigate("files/$id") }) { Text(t("文件")) }
                         OutlinedButton(onClick = { nav.navigate("config/$id") }) { Text(t("配置")) }
                         OutlinedButton(onClick = { nav.navigate("players/$id") }) { Text(t("玩家")) }

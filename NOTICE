@@ -241,3 +241,13 @@ Tiny MC Server — Third-Party Components and Copyright Notices
     CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
     ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
     THE POSSIBILITY OF SUCH DAMAGE.
+
+
+十、playit-agent（app/src/main/assets/playit/playitd.xz）
+10. playit-agent (app/src/main/assets/playit/playitd.xz)
+--------------------------------------------------------------------------
+  来源 / Origin: https://github.com/playit-cloud/playit-agent
+  （2.1.1, commit b898604f6858ac79cb9479e9e966ca6b403f021c，未修改 / unmodified；构建脚本 / build script: tools/playit/build.sh）
+  许可证 / License: BSD 2-Clause, Copyright 2022 Developed Methods LLC
+  全文与所含 crate 的许可证 / Full text and licenses of the bundled crates:
+    app/src/main/assets/playit/LICENSES.txt

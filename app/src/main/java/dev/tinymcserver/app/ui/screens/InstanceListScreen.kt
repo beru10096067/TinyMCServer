@@ -106,6 +106,7 @@ fun InstanceListScreen(vm: AppViewModel, nav: NavController) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item(key = "friends") { FriendsCard(onOpen = { nav.navigate("friends") }) }
                 items(instances, key = { it.id }) { inst ->
                     InstanceCard(
                         ctx = ctx,

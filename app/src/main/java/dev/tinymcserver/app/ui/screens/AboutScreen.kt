@@ -5,7 +5,10 @@ import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -17,9 +20,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -110,6 +117,9 @@ fun AboutScreen(nav: NavController) {
             Bullet(t("来源：https://github.com/fatedier/frp，本项目仅做打包分发，未修改源码。"))
             Bullet(t("完整许可证见 frp 仓库 LICENSE 文件。"))
             LinkRow("github.com/fatedier/frp", "https://github.com/fatedier/frp")
+            Bullet("playit-agent 2.1.1, Copyright 2022 Developed Methods LLC, BSD 2-Clause License.")
+            LinkRow("github.com/playit-cloud/playit-agent", "https://github.com/playit-cloud/playit-agent")
+            Licenses("playit/LICENSES.txt")
 
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
             Text(
@@ -159,4 +169,19 @@ private fun LinkRow(text: String, url: String) {
                 }
             },
     )
+}
+
+/** 同梱ソフトのライセンス全文。長いので、押したときだけ読み込む */
+@Composable
+private fun Licenses(asset: String) {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf<String?>(null) }
+    TextButton(onClick = {
+        text = if (text == null) ctx.assets.open(asset).bufferedReader().use { it.readText() } else null
+    }) { Text("LICENSES") }
+    text?.split("\n\n")?.let { parts ->
+        LazyColumn(Modifier.heightIn(max = 320.dp)) {
+            items(parts) { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 8.dp)) }
+        }
+    }
 }
